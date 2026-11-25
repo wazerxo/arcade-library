@@ -17,7 +17,7 @@
     <aside class="sidebar">
       <button id="home-button" class="home-button"><span>⌂</span> HOME</button>
       <div class="side-tools"><input id="search" placeholder="Search your library…" aria-label="Search"><button id="add-game" title="Add a game">＋</button></div>
-      <div class="side-heading collapsible-heading" data-collapse="favorites"><span>−</span><span>FAVORITES</span><button id="favorite-sort" title="Sort favorites">A—Z</button></div>
+      <div class="side-heading collapsible-heading" data-collapse="favorites"><span>−</span><span>FAVORITES</span><span class="heading-count" id="favorite-count"></span><button id="favorite-sort" title="Sort favorites">A—Z</button></div>
       <ul id="favorites" class="favorite-list"></ul>
       <div class="side-heading collapsible-heading console-title" data-collapse="consoles"><span>−</span><span>CONSOLES</span></div>
       <ul id="consoles" class="console-list"></ul>
@@ -26,15 +26,12 @@
       <div class="sidebar-foot">YOUR COLLECTION <b id="game-count"></b></div>
     </aside>
     <main>
-      <section class="welcome">
-        <div><div class="eyebrow">YOUR PERSONAL ARCADE</div><h1>Game on<span>.</span></h1><p>Your games, your history, all in one place.</p></div>
-      </section>
       <section class="recent-section">
-        <div class="section-head"><div><span class="eyebrow">PICK UP WHERE YOU LEFT OFF</span><h2>Recently played <span class="muted" id="recent-count"></span></h2></div><button class="quiet" id="clear-recent">CLEAR HISTORY</button></div>
+        <div class="shelf-head"><h2>Recent games <span class="muted" id="recent-count"></span></h2><div class="shelf-actions"><button class="quiet" id="clear-recent">CLEAR HISTORY</button><button class="shelf-arrow" id="recent-prev" title="Scroll left" aria-label="Scroll recent games left">‹</button><button class="shelf-arrow" id="recent-next" title="Scroll right" aria-label="Scroll recent games right">›</button></div></div>
         <div id="recent" class="recent-shelf"></div>
       </section>
       <section class="library-section">
-        <div class="library-head"><div><span class="eyebrow">THE WHOLE COLLECTION</span><h2>My games <span class="muted" id="visible-count"></span></h2></div>
+        <div class="shelf-head library-head"><h2>My games <span class="muted" id="visible-count"></span></h2>
           <div class="controls"><label>PLATFORM <select id="platform-filter"><option value="all">All consoles</option></select></label><label>SORT BY <select id="sort"><option value="hours">Hours played</option><option value="name">Name</option><option value="recent">Recently played</option><option value="platform">Console</option></select></label>
           <button id="view-toggle" class="icon-button" title="Toggle list view">☷</button></div>
         </div>
@@ -42,19 +39,18 @@
         <div id="empty" class="empty hidden"><div>◌</div><h3>No games found</h3><p>Try another search or add a game to your library.</p></div>
       </section>
       <section id="stats-page" class="stats-page hidden">
-        <div class="eyebrow">YOUR PLAY HISTORY</div><h1>Stats<span>.</span></h1><p class="stats-intro">A look at where your playtime goes.</p>
+        <h1>Stats</h1><p class="stats-intro">A look at where your playtime goes.</p>
         <div class="stats-cards"><article><span>TOTAL PLAYTIME</span><strong id="total-hours">0h</strong></article><article><span>GAMES PLAYED</span><strong id="played-count">0</strong></article><article><span>YOUR TOP GAME</span><strong id="top-game">—</strong></article></div>
         <div class="stats-lists"><section><h2>Most played</h2><div id="top-games"></div></section><section><h2>By console</h2><div id="platform-stats"></div></section></div>
         <p class="tracking-note">Games launched through Arcade are timed until their emulator closes. Sessions started directly in an emulator are not tracked.</p>
       </section>
       <section id="settings-page" class="settings-page hidden">
-        <div class="eyebrow">MAKE IT WORK YOUR WAY</div><h1>Settings<span>.</span></h1>
+        <h1>Settings</h1>
         <p class="stats-intro">Arcade keeps your library and playtime locally on this PC.</p>
         <div class="settings-card"><div class="settings-card-head"><div><h2>Game folders</h2><p>Scan the folders where your games are stored.</p></div><button id="scan-games" class="primary">SCAN FOR GAMES</button></div>
           <label class="settings-field">ROM ROOT FOLDER<input id="rom-root" value="E:\roms"></label><p id="scan-status" class="settings-note">Default: E:\roms · scans console subfolders automatically.</p></div>
         <div class="settings-card"><h2>Emulators</h2><p>Arcade launches your games with these executables.</p><div id="emulator-settings"></div><p class="settings-note">Switch 2 asks which emulator to use each time. RetroArch also needs a core DLL selected.</p><button id="save-settings" class="primary">SAVE SETTINGS</button></div>
       </section>
-      <footer>ARCADE LIBRARY <span>LOCAL COLLECTION · PLAYTIME SAVED ON THIS DEVICE</span></footer>
     </main>
   </div>
   <dialog id="game-dialog">
