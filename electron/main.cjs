@@ -1,8 +1,8 @@
-const { app, BrowserWindow, ipcMain, dialog } = require('electron');
+const { app, BrowserWindow, ipcMain, dialog, shell } = require('electron');
 const { spawn } = require('node:child_process');
 const fs = require('node:fs');
 const path = require('node:path');
-const { applyEmulatorPlaytime } = require('./emulator-playtime.cjs');
+const { applyEmulatorPlaytime, gameId } = require('./emulator-playtime.cjs');
 
 const ROM_ROOT = 'E:\\roms';
 const defaultSettings = {
@@ -97,7 +97,7 @@ function scanRoms() {
   const oldByPath = new Map(db.games.filter(g => g.path).map(g => [path.resolve(g.path).toLowerCase(), g]));
   const result = found.map(g => {
     const old = oldByPath.get(path.resolve(g.path).toLowerCase());
-    return old ? { ...g, hours: old.hours || 0, playSeconds: old.playSeconds || 0, lastPlayed: old.lastPlayed || null, favorite: old.favorite || false, cover: old.cover || '' } : g;
+    return old ? { ...old, title: g.title, platform: g.platform, path: g.path } : g;
   });
   // Preserve manually added games which are not in scanned ROM folders.
   for (const old of db.games) if (!old.path || !found.some(g => g.path && path.resolve(g.path).toLowerCase() === path.resolve(old.path).toLowerCase())) result.push(old);
@@ -148,6 +148,49 @@ ipcMain.handle('arcade:save-settings', (_event, settings) => {
   writeDb();
   return db.settings;
 });
+// Emulator name for display, from its file name: azahar.exe -> Azahar.
+function emulatorName(executable) {
+  const name = path.basename(executable || '', path.extname(executable || ''));
+  return name ? name[0].toUpperCase() + name.slice(1) : '';
+}
+function emulatorPaths(game) {
+  const emulators = db.settings.emulators || {};
+  const keys = game.platform === 'Switch 2' ? ['Switch 2 · Fritchii', 'Switch 2 · Lichii'] : [game.platform];
+  return keys.map(k => emulators[k]).filter(Boolean);
+}
+function emulatorFor(game) {
+  return emulatorPaths(game).map(emulatorName).join(' or ');
+}
+async function pathSize(target) {
+  const info = await fs.promises.stat(target);
+  if (!info.isDirectory()) return info.size;
+  let total = 0;
+  for (const entry of await fs.promises.readdir(target, { withFileTypes: true })) {
+    try { total += await pathSize(path.join(target, entry.name)); } catch {}
+  }
+  return total;
+}
+// File facts for the game page. Looks the game up by title, so the page can't ask about other files.
+ipcMain.handle('arcade:game-details', async (_event, title) => {
+  const game = db.games.find(g => g.title === title);
+  if (!game) return null;
+  const details = { exists: false, size: null, isFolder: false, titleId: null, emulator: emulatorFor(game), emulatorFound: emulatorPaths(game).some(p => fs.existsSync(p)) };
+  if (!game.path) return details;
+  try {
+    const info = await fs.promises.stat(game.path);
+    details.exists = true;
+    details.isFolder = info.isDirectory();
+    details.size = await pathSize(game.path);
+    details.titleId = gameId(game);
+  } catch {}
+  return details;
+});
+ipcMain.handle('arcade:show-in-folder', (_event, title) => {
+  const game = db.games.find(g => g.title === title);
+  if (!game?.path || !fs.existsSync(game.path)) return false;
+  shell.showItemInFolder(game.path);
+  return true;
+});
 ipcMain.handle('arcade:browse-executable', async () => {
   const result = await dialog.showOpenDialog(win, { title: 'Choose emulator executable', properties: ['openFile'], filters: [{ name: 'Windows applications', extensions: ['exe'] }] });
   return result.canceled ? '' : result.filePaths[0];
@@ -162,6 +205,7 @@ ipcMain.on('arcade:save-library', (_event, data) => {
     if (stored) {
       stored.title = item.title; stored.platform = item.platform; stored.favorite = !!item.favorite;
       stored.cover = item.cover || stored.cover || '';
+      for (const key of ['notes', 'runsRating', 'runsNote']) if (key in item) stored[key] = item[key];
       if (item.path) stored.path = item.path;
     } else db.games.push(item);
   }
@@ -199,10 +243,11 @@ ipcMain.handle('arcade:launch', async (_event, { title, emulator: choice }) => {
     game.playSeconds = (game.playSeconds || 0) + elapsed;
     game.hours = Number((game.playSeconds / 3600).toFixed(2));
     game.lastPlayed = new Date().toISOString();
+    game.sessions = [...(game.sessions || []), { start: new Date(session.startedAt).toISOString(), seconds: elapsed, emulator: emulatorName(executable) }].slice(-100);
     db.recent = [game.title, ...db.recent.filter(t => t !== game.title)].slice(0, 20);
     importEmulatorPlaytime();
     writeDb();
-    if (win && !win.isDestroyed()) win.webContents.send('arcade:playtime', { title: game.title, hours: game.hours, seconds: game.playSeconds, emulatorSeconds: game.emulatorSeconds || 0, lastPlayed: game.lastPlayed, recent: db.recent });
+    if (win && !win.isDestroyed()) win.webContents.send('arcade:playtime', { title: game.title, hours: game.hours, seconds: game.playSeconds, emulatorSeconds: game.emulatorSeconds || 0, lastPlayed: game.lastPlayed, sessions: game.sessions, recent: db.recent });
     if (BrowserWindow.getAllWindows().length === 0 && running.size === 0) app.quit();
   });
   return { started: true, pid: child.pid, emulator: key };
