@@ -183,6 +183,10 @@ ipcMain.handle('arcade:launch', async (_event, { title, emulator: choice }) => {
     args = ['-L', core, game.path];
   }
   const child = spawn(executable, args, { cwd: path.dirname(executable), windowsHide: false, detached: false, stdio: 'ignore' });
+  // Mark the game as played now, so Recent stays right even if Arcade closes before the emulator.
+  game.lastPlayed = new Date().toISOString();
+  db.recent = [game.title, ...db.recent.filter(t => t !== game.title)].slice(0, 20);
+  writeDb();
   const session = { game, startedAt: Date.now(), child };
   running.set(child.pid, session);
   child.once('error', error => {

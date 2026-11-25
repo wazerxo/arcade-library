@@ -140,8 +140,10 @@ main { min-width: 0; padding: 4px 24px 40px; }
 .list-view .playtime { display: none; }
 .list-view .favorite-toggle { top: 2px; right: 2px; width: 18px; height: 18px; padding: 0; font-size: 10px; }
 .list-view .game-meta { display: flex; flex: 1; min-width: 0; align-items: center; justify-content: space-between; gap: 12px; }
-.game-meta strong { font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.game-meta span { font-size: 11px; color: var(--muted); white-space: nowrap; }
+.game-meta strong { flex: 1; min-width: 0; font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.game-meta span { flex: none; width: 70px; font-size: 11px; color: var(--muted); white-space: nowrap; }
+.game-meta span.list-only { width: 140px; text-align: right; }
+@media (max-width: 600px) { .game-meta span.list-only { display: none; } }
 
 .empty { text-align: center; color: var(--muted); padding: 65px 0; }
 .empty > div { font-size: 42px; color: var(--faint); }
