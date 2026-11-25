@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self' file:; img-src 'self' file: data: https:; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' data: https://fonts.gstatic.com; script-src 'self'; connect-src 'self'">
+  <title>Arcade — Your game library</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand"><span class="brand-mark">A</span> ARCADE</div>
+    <nav><a class="active" data-page="library">LIBRARY</a><a data-page="stats">STATS</a><a data-page="settings">SETTINGS</a></nav>
+    <div class="profile"><span class="status-dot"></span> YOUR LIBRARY</div>
+  </header>
+  <div class="layout">
+    <aside class="sidebar">
+      <button id="home-button" class="home-button"><span>⌂</span> HOME</button>
+      <div class="side-tools"><input id="search" placeholder="Search your library…" aria-label="Search"><button id="add-game" title="Add a game">＋</button></div>
+      <div class="side-heading collapsible-heading" data-collapse="favorites"><span>−</span><span>FAVORITES</span><button id="favorite-sort" title="Sort favorites">A—Z</button></div>
+      <ul id="favorites" class="favorite-list"></ul>
+      <div class="side-heading collapsible-heading console-title" data-collapse="consoles"><span>−</span><span>CONSOLES</span></div>
+      <ul id="consoles" class="console-list"></ul>
+      <div class="side-heading collapsible-heading collection-heading" id="collection-heading" data-collapse="collections"><span>−</span><span>COLLECTIONS</span><span class="context-hint">RIGHT-CLICK</span></div>
+      <ul id="collections" class="console-list"></ul>
+      <div class="sidebar-foot">YOUR COLLECTION <b id="game-count"></b></div>
+    </aside>
+    <main>
+      <section class="welcome">
+        <div><div class="eyebrow">YOUR PERSONAL ARCADE</div><h1>Game on<span>.</span></h1><p>Your games, your history, all in one place.</p></div>
+      </section>
+      <section class="recent-section">
+        <div class="section-head"><div><span class="eyebrow">PICK UP WHERE YOU LEFT OFF</span><h2>Recently played <span class="muted" id="recent-count"></span></h2></div><button class="quiet" id="clear-recent">CLEAR HISTORY</button></div>
+        <div id="recent" class="recent-shelf"></div>
+      </section>
+      <section class="library-section">
+        <div class="library-head"><div><span class="eyebrow">THE WHOLE COLLECTION</span><h2>My games <span class="muted" id="visible-count"></span></h2></div>
+          <div class="controls"><label>PLATFORM <select id="platform-filter"><option value="all">All consoles</option></select></label><label>SORT BY <select id="sort"><option value="hours">Hours played</option><option value="name">Name</option><option value="recent">Recently played</option><option value="platform">Console</option></select></label>
+          <button id="view-toggle" class="icon-button" title="Toggle list view">☷</button></div>
+        </div>
+        <div id="games" class="game-grid"></div>
+        <div id="empty" class="empty hidden"><div>◌</div><h3>No games found</h3><p>Try another search or add a game to your library.</p></div>
+      </section>
+      <section id="stats-page" class="stats-page hidden">
+        <div class="eyebrow">YOUR PLAY HISTORY</div><h1>Stats<span>.</span></h1><p class="stats-intro">A look at where your playtime goes.</p>
+        <div class="stats-cards"><article><span>TOTAL PLAYTIME</span><strong id="total-hours">0h</strong></article><article><span>GAMES PLAYED</span><strong id="played-count">0</strong></article><article><span>YOUR TOP GAME</span><strong id="top-game">—</strong></article></div>
+        <div class="stats-lists"><section><h2>Most played</h2><div id="top-games"></div></section><section><h2>By console</h2><div id="platform-stats"></div></section></div>
+        <p class="tracking-note">Games launched through Arcade are timed until their emulator closes. Sessions started directly in an emulator are not tracked.</p>
+      </section>
+      <section id="settings-page" class="settings-page hidden">
+        <div class="eyebrow">MAKE IT WORK YOUR WAY</div><h1>Settings<span>.</span></h1>
+        <p class="stats-intro">Arcade keeps your library and playtime locally on this PC.</p>
+        <div class="settings-card"><div class="settings-card-head"><div><h2>Game folders</h2><p>Scan the folders where your games are stored.</p></div><button id="scan-games" class="primary">SCAN FOR GAMES</button></div>
+          <label class="settings-field">ROM ROOT FOLDER<input id="rom-root" value="E:\roms"></label><p id="scan-status" class="settings-note">Default: E:\roms · scans console subfolders automatically.</p></div>
+        <div class="settings-card"><h2>Emulators</h2><p>Arcade launches your games with these executables.</p><div id="emulator-settings"></div><p class="settings-note">Switch 2 asks which emulator to use each time. RetroArch also needs a core DLL selected.</p><button id="save-settings" class="primary">SAVE SETTINGS</button></div>
+      </section>
+      <footer>ARCADE LIBRARY <span>LOCAL COLLECTION · PLAYTIME SAVED ON THIS DEVICE</span></footer>
+    </main>
+  </div>
+  <dialog id="game-dialog">
+    <form id="game-form">
+      <div class="dialog-top"><div><span class="eyebrow">EXPAND YOUR COLLECTION</span><h2>Add a game</h2></div><button type="button" class="icon-button" id="close-dialog">✕</button></div>
+      <label>GAME TITLE<input name="title" required placeholder="e.g. The Legend of Zelda: Wind Waker"></label>
+      <label>CONSOLE<select name="platform" required><option>3DS</option><option>Switch 2</option><option>Switch</option><option>GameCube</option><option>Wii</option><option>Wii U</option><option>RetroArch</option><option>Other</option></select></label>
+      <label>GAME FILE PATH <span class="muted">(optional for now)</span><input name="path" placeholder="Select or paste a ROM / game path"></label>
+      <label>COVER IMAGE URL <span class="muted">(optional)</span><input name="cover" placeholder="https://…"></label>
+      <div class="dialog-actions"><button type="button" class="quiet" id="cancel-dialog">CANCEL</button><button class="primary">ADD TO LIBRARY</button></div>
+    </form>
+  </dialog>
+  <dialog id="switch-dialog">
+    <div class="dialog-top"><div><span class="eyebrow">SWITCH 2 GAME</span><h2>Choose your emulator</h2></div><button type="button" class="icon-button" id="close-switch">✕</button></div>
+    <p class="switch-hint">Pick which emulator to use for this launch.</p>
+    <div class="emulator-options"><button data-emulator="Fritchii"><b>FRITCHII</b><span>Launch with Fritchii</span></button><button data-emulator="Lichii"><b>LICHII</b><span>Launch with Lichii</span></button></div>
+  </dialog>
+  <dialog id="collection-dialog">
+    <form id="collection-form">
+      <div class="dialog-top"><div><span class="eyebrow">MAKE IT YOURS</span><h2>New collection</h2></div><button type="button" class="icon-button" id="close-collection">✕</button></div>
+      <label>COLLECTION NAME<input name="name" required placeholder="e.g. Zelda games"></label>
+      <p class="collection-help">Choose the games to include. You can change this later.</p>
+      <div id="collection-games" class="collection-games"></div>
+      <div class="dialog-actions"><button type="button" class="quiet" id="cancel-collection">CANCEL</button><button class="primary">CREATE COLLECTION</button></div>
+    </form>
+  </dialog>
+  <div id="context-menu" class="context-menu hidden"></div>
+  <script src="app.js"></script>
+</body>
+</html>

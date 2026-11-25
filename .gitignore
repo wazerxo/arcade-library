@@ -1,0 +1,4 @@
+node_modules/
+dist/
+out/
+rom-manifest.js
