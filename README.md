@@ -28,7 +28,8 @@ The installer is written to `dist\`.
 - Scans `E:\roms\3DS`, `gamecube`, `wii`, `switch`, `switch 2`, and `wiiu`.
 - Uses Azahar, Dolphin, Cemu, Eden, Fritchii, Lichii, and RetroArch paths found on this PC. BoxShelf is not configured as an emulator.
 - Prompts for Fritchii or Lichii when launching Switch 2 games.
-- Measures playtime for games launched through Arcade, until the emulator process closes, and saves library data under Electron's per-user application data folder. Games started directly in an emulator are not timed.
+- Reads the playtime each emulator records itself: Azahar (3DS), Dolphin (GameCube, Wii), Cemu (Wii U) and Eden, Fritchii and Lichii (Switch, Switch 2). Games are matched by the title or disc ID in the ROM file, so games started directly in an emulator count too. Fritchii and Lichii start from a copy of Eden's data, so when several emulators know a game, the largest playtime is used.
+- Also times games launched through Arcade until the emulator closes, and shows the higher of the two totals. Library data is saved under Electron's per-user application data folder.
 
 Emulator paths can be changed in **Settings**. RetroArch also needs a core DLL selected there; the current RetroArch `cores` folder was empty when checked. The Wii ROM folder is currently empty, so no Wii games will appear until files are added. Azahar was found at `C:\Program Files\Azahar\azahar.exe`.
 

@@ -2,6 +2,7 @@ const { app, BrowserWindow, ipcMain, dialog } = require('electron');
 const { spawn } = require('node:child_process');
 const fs = require('node:fs');
 const path = require('node:path');
+const { applyEmulatorPlaytime } = require('./emulator-playtime.cjs');
 
 const ROM_ROOT = 'E:\\roms';
 const defaultSettings = {
@@ -101,11 +102,23 @@ function scanRoms() {
   // Preserve manually added games which are not in scanned ROM folders.
   for (const old of db.games) if (!old.path || !found.some(g => g.path && path.resolve(g.path).toLowerCase() === path.resolve(old.path).toLowerCase())) result.push(old);
   db.games = result;
+  importEmulatorPlaytime();
   writeDb();
   return result;
 }
+// Pulls in the playtime each emulator records itself, and adds games played there to Recent.
+function importEmulatorPlaytime() {
+  try {
+    applyEmulatorPlaytime(db.games, { appData: app.getPath('appData'), documents: app.getPath('documents'), emulators: db.settings.emulators });
+  } catch (error) { console.error('[emulator-playtime]', error); }
+  const cleared = db.recentClearedAt || '';
+  const lastPlayed = title => db.games.find(g => g.title === title)?.lastPlayed || '';
+  const titles = new Set([...db.recent, ...db.games.filter(g => g.lastPlayed && g.lastPlayed > cleared).map(g => g.title)]);
+  db.recent = [...titles].sort((a, b) => lastPlayed(b).localeCompare(lastPlayed(a))).slice(0, 20);
+}
 function initialData() {
   if (!db.games.length) scanRoms();
+  else { importEmulatorPlaytime(); writeDb(); }
   return { games: db.games, favorites: db.favorites, recent: db.recent, collections: db.collections, settings: db.settings };
 }
 function makeWindow() {
@@ -143,6 +156,7 @@ ipcMain.on('arcade:save-library', (_event, data) => {
   db.favorites = data.favorites || [];
   db.recent = data.recent || [];
   db.collections = data.collections || [];
+  if (data.recentClearedAt) db.recentClearedAt = data.recentClearedAt;
   for (const item of data.games || []) {
     const stored = db.games.find(g => (g.path && g.path === item.path) || (!g.path && g.title === item.title));
     if (stored) {
@@ -182,8 +196,9 @@ ipcMain.handle('arcade:launch', async (_event, { title, emulator: choice }) => {
     game.hours = Number((game.playSeconds / 3600).toFixed(2));
     game.lastPlayed = new Date().toISOString();
     db.recent = [game.title, ...db.recent.filter(t => t !== game.title)].slice(0, 20);
+    importEmulatorPlaytime();
     writeDb();
-    if (win && !win.isDestroyed()) win.webContents.send('arcade:playtime', { title: game.title, hours: game.hours, seconds: game.playSeconds, recent: db.recent });
+    if (win && !win.isDestroyed()) win.webContents.send('arcade:playtime', { title: game.title, hours: game.hours, seconds: game.playSeconds, emulatorSeconds: game.emulatorSeconds || 0, lastPlayed: game.lastPlayed, recent: db.recent });
     if (BrowserWindow.getAllWindows().length === 0 && running.size === 0) app.quit();
   });
   return { started: true, pid: child.pid, emulator: key };
