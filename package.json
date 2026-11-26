@@ -6,9 +6,13 @@
   "main": "electron/main.cjs",
   "scripts": {
     "start": "electron .",
-    "dist": "electron-builder --win nsis"
+    "dist": "electron-builder --win nsis",
+    "tauri": "tauri",
+    "rust": "tauri dev",
+    "rust:dist": "tauri build"
   },
   "devDependencies": {
+    "@tauri-apps/cli": "^2.12.6",
     "electron": "^45.5.0",
     "electron-builder": "^26.18.0"
   },
@@ -16,9 +20,7 @@
     "appId": "com.arcade.library",
     "productName": "Arcade Library",
     "files": [
-      "index.html",
-      "style.css",
-      "app.js",
+      "ui/**/*",
       "electron/**/*",
       "package.json"
     ],

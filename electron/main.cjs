@@ -141,7 +141,7 @@ function makeWindow() {
   win.webContents.on('render-process-gone', (_event, details) => {
     console.error(`[renderer-gone] ${details.reason}`);
   });
-  win.loadFile(path.join(__dirname, '..', 'index.html'));
+  win.loadFile(path.join(__dirname, '..', 'ui', 'index.html'));
 }
 
 ipcMain.on('arcade:initial-data', event => { event.returnValue = initialData(); });

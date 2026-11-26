@@ -1,0 +1,278 @@
+// How well a game runs, from each emulator project's public compatibility data:
+//   3DS      -> Azahar's compatibility list (by title ID)
+//   GameCube -> Dolphin wiki (by disc ID): star rating, known problems, latest test report
+//   Wii      -> same as GameCube
+//   Wii U    -> Cemu wiki (by game name): rating
+//   Switch 2 -> Lichii's community reports (by SteamGridDB ID): result, report count, latest report
+// Switch (Eden) has no public list, so it returns None.
+use crate::db::{as_int, js_string, truthy};
+use crate::text::{enc, plain, problems, re, similarity, take_chars};
+use crate::AppState;
+use serde_json::{json, Value};
+
+pub const USER_AGENT: &str = "ArcadeLibrary/0.1 (personal game launcher)";
+const AZAHAR_LIST: &str = "https://raw.githubusercontent.com/azahar-emu/compatibility-list/master/compatibility_list.json";
+const LICHII_SITE: &str = "https://lichii.zortos.me";
+const DAY_MS: i64 = 24 * 60 * 60 * 1000;
+
+fn azahar_label(code: &Value) -> (&'static str, &'static str) {
+    match as_int(code) {
+        Some(0) => ("Perfect", "great"),
+        Some(1) => ("Great", "great"),
+        Some(2) => ("Okay", "okay"),
+        Some(3) => ("Bad", "bad"),
+        Some(4) => ("Intro / menu only", "bad"),
+        Some(5) => ("Won't boot", "broken"),
+        _ => ("Not tested yet", "unknown"),
+    }
+}
+fn dolphin_label(stars: i64) -> (&'static str, &'static str) {
+    match stars {
+        5 => ("Perfect", "great"),
+        4 => ("Playable", "great"),
+        3 => ("Runs, with problems", "okay"),
+        2 => ("Starts, then breaks", "bad"),
+        1 => ("Broken", "broken"),
+        _ => ("Not rated yet", "unknown"),
+    }
+}
+/// Cemu's ratings. Lichii's site uses the same five words, plus "Untested".
+fn cemu_level(rating: &str) -> &'static str {
+    match rating.to_lowercase().as_str() {
+        "perfect" | "playable" => "great",
+        "runs" => "okay",
+        "loads" => "bad",
+        "unplayable" => "broken",
+        _ => "unknown",
+    }
+}
+fn now_ms() -> i64 {
+    chrono::Utc::now().timestamp_millis()
+}
+
+async fn get_json(st: &AppState, url: &str) -> Result<Value, String> {
+    let host = url::Url::parse(url).ok().and_then(|u| u.host_str().map(String::from)).unwrap_or_default();
+    let res = st
+        .http
+        .get(url)
+        .header("User-Agent", USER_AGENT)
+        .header("Accept", "application/json")
+        .send()
+        .await
+        .map_err(|_| format!("couldn't reach {host}. The site may be down for a moment."))?;
+    if !res.status().is_success() {
+        return Err(format!("{host} answered with error {}.", res.status().as_u16()));
+    }
+    res.json().await.map_err(|_| format!("{host} sent an unreadable answer."))
+}
+
+/// Azahar's whole list is one file; keep a copy for a day.
+async fn azahar_list(st: &AppState) -> Result<Value, String> {
+    let file = st.cache_dir.join("azahar-compatibility.json");
+    let mut memo = st.azahar.lock().await;
+    if let Some((at, list)) = memo.as_ref() {
+        if now_ms() - at < DAY_MS {
+            return Ok(list.clone());
+        }
+    }
+    let saved: Option<Value> = std::fs::read_to_string(&file).ok().and_then(|t| serde_json::from_str(&t).ok());
+    if let Some(saved) = &saved {
+        if saved["at"].as_i64().is_some_and(|at| now_ms() - at < DAY_MS) {
+            *memo = Some((saved["at"].as_i64().unwrap(), saved["list"].clone()));
+            return Ok(saved["list"].clone());
+        }
+    }
+    match get_json(st, AZAHAR_LIST).await {
+        Ok(list) => {
+            let at = now_ms();
+            let _ = std::fs::create_dir_all(&st.cache_dir);
+            let _ = std::fs::write(&file, json!({ "at": at, "list": list }).to_string());
+            *memo = Some((at, list.clone()));
+            Ok(list)
+        }
+        // Offline: an older copy is better than nothing.
+        Err(e) => saved.map(|s| s["list"].clone()).ok_or(e),
+    }
+}
+
+/// By title ID first. The list often only has the US release, so fall back to the official name.
+async fn for_azahar(st: &AppState, title_id: Option<&str>, name: &str) -> Result<Value, String> {
+    let id = title_id.unwrap_or("").to_uppercase();
+    let list = azahar_list(st).await?;
+    let entries = list.as_array().cloned().unwrap_or_default();
+    let mut entry = entries.iter().find(|e| e["releases"].as_array().is_some_and(|rs| rs.iter().any(|r| js_string(&r["id"]).to_uppercase() == id)));
+    if entry.is_none() && !name.is_empty() {
+        let mut best: Option<(&Value, f64)> = None;
+        for e in &entries {
+            let s = similarity(name, e["title"].as_str().unwrap_or(""));
+            if s >= 0.85 && best.is_none_or(|(_, b)| s > b) {
+                best = Some((e, s));
+            }
+        }
+        entry = best.map(|(e, _)| e);
+    }
+    let Some(entry) = entry else {
+        return Ok(json!({ "source": "Azahar", "label": "Not in the list", "level": "unknown", "problems": [] }));
+    };
+    let (label, level) = azahar_label(&entry["compatibility"]);
+    Ok(json!({ "source": "Azahar", "label": label, "level": level, "problems": [], "listedAs": entry["title"] }))
+}
+
+struct WikiPage {
+    title: String,
+    wikitext: String,
+    categories: Vec<String>,
+}
+async fn wiki_page(st: &AppState, base: &str, page: &str) -> Result<Option<WikiPage>, String> {
+    let data = get_json(st, &format!("{base}/api.php?action=parse&page={}&prop=wikitext|categories&redirects=1&format=json", enc(page))).await?;
+    let parse = &data["parse"];
+    if !parse.is_object() {
+        return Ok(None);
+    }
+    Ok(Some(WikiPage {
+        title: parse["title"].as_str().unwrap_or("").to_string(),
+        wikitext: parse["wikitext"]["*"].as_str().unwrap_or("").to_string(),
+        categories: parse["categories"].as_array().into_iter().flatten().filter_map(|c| c["*"].as_str().map(String::from)).collect(),
+    }))
+}
+
+re!(STARS, r"(?i)^(\d)_stars?_\(Rating\)$");
+re!(TEST_ENTRY, r"\{\{testing/entry\|([^}]*)\}\}");
+
+async fn for_dolphin(st: &AppState, disc_id: &str) -> Result<Value, String> {
+    let Some(page) = wiki_page(st, "https://wiki.dolphin-emu.org", &disc_id.to_uppercase()).await? else {
+        return Ok(json!({ "source": "Dolphin wiki", "label": "Not on the wiki", "level": "unknown", "problems": [] }));
+    };
+    let stars: i64 = page.categories.iter().find_map(|c| STARS.captures(c)).and_then(|c| c[1].parse().ok()).unwrap_or(0);
+    let (label, level) = dolphin_label(stars);
+    // The last {{testing/entry|key=value|...}} on the page is the newest report.
+    let last = TEST_ENTRY.captures_iter(&page.wikitext).last().map(|c| {
+        let mut fields = std::collections::HashMap::new();
+        for part in c[1].split('|') {
+            let (k, v) = part.split_once('=').unwrap_or((part, part));
+            fields.insert(k.trim().to_string(), v.trim().to_string());
+        }
+        fields
+    });
+    let get = |f: &std::collections::HashMap<String, String>, k: &str| f.get(k).cloned().unwrap_or_default();
+    let last_test = last.map(|t| {
+        let revision = get(&t, "revision");
+        let system = ["OS", "CPU", "GPU"].iter().map(|k| get(&t, k)).filter(|v| !v.is_empty()).collect::<Vec<_>>().join(" · ");
+        json!({
+            "version": if revision.is_empty() { String::new() } else { format!("Dolphin {revision}") },
+            "system": system,
+            "result": take_chars(&plain(&get(&t, "result")), 400),
+            "tester": get(&t, "tester"),
+        })
+    });
+    Ok(json!({
+        "source": "Dolphin wiki",
+        "label": if stars > 0 { format!("{stars}/5 · {label}") } else { label.to_string() },
+        "level": level,
+        "url": format!("https://wiki.dolphin-emu.org/index.php?title={}", enc(&page.title.replace(' ', "_"))),
+        "problems": problems(&page.wikitext),
+        "lastTest": last_test,
+    }))
+}
+
+re!(CEMU_RATING, r"(?i)\|\s*rating\s*=\s*([^\n|}]+)");
+
+async fn for_cemu(st: &AppState, name: &str) -> Result<Value, String> {
+    let search = get_json(st, &format!("https://wiki.cemu.info/api.php?action=query&list=search&srsearch={}&srlimit=5&format=json", enc(name))).await?;
+    let mut best: Option<(String, f64)> = None;
+    for hit in search["query"]["search"].as_array().into_iter().flatten() {
+        let title = hit["title"].as_str().unwrap_or("");
+        let score = similarity(name, title);
+        if best.as_ref().is_none_or(|(_, s)| score > *s) {
+            best = Some((title.to_string(), score));
+        }
+    }
+    let Some((title, _)) = best.filter(|(_, s)| *s >= 0.6) else {
+        return Ok(json!({ "source": "Cemu wiki", "label": "Not on the wiki", "level": "unknown", "problems": [] }));
+    };
+    let page = wiki_page(st, "https://wiki.cemu.info", &title).await?;
+    let rating = page.as_ref().and_then(|p| CEMU_RATING.captures(&p.wikitext)).map(|c| plain(&c[1])).unwrap_or_default();
+    Ok(json!({
+        "source": "Cemu wiki",
+        "label": if rating.is_empty() { "Not rated yet".to_string() } else { rating.clone() },
+        "level": cemu_level(&rating),
+        "url": format!("https://wiki.cemu.info/wiki/{}", enc(&title.replace(' ', "_"))),
+        "problems": page.map(|p| problems(&p.wikitext)).unwrap_or_default(),
+    }))
+}
+
+re!(LICHII_BUILD, r"(?i)build[- ]?(\d+)");
+
+fn date_of(v: &Value) -> String {
+    if let Some(ms) = v.as_f64() {
+        return chrono::DateTime::from_timestamp_millis(ms as i64).map(|d| d.format("%Y-%m-%d").to_string()).unwrap_or_default();
+    }
+    let s = v.as_str().unwrap_or("");
+    match chrono::DateTime::parse_from_rfc3339(s) {
+        Ok(d) => d.with_timezone(&chrono::Utc).format("%Y-%m-%d").to_string(),
+        Err(_) => s.get(..10).filter(|d| d.chars().nth(4) == Some('-')).unwrap_or("").to_string(),
+    }
+}
+fn joined(parts: &[&Value], sep: &str) -> String {
+    parts.iter().map(|v| js_string(v)).filter(|s| !s.is_empty()).collect::<Vec<_>>().join(sep)
+}
+
+/// Lichii's community reports for Switch 2 games. The site identifies games by their SteamGridDB ID.
+/// It runs on small hardware, so this makes just two requests and the result is saved for a week.
+async fn for_lichii(st: &AppState, sgdb_id: Option<i64>, name: &str) -> Result<Value, String> {
+    let found = get_json(st, &format!("{LICHII_SITE}/api/games?q={}", enc(name))).await?;
+    let list = found["games"].as_array().cloned().unwrap_or_default();
+    let mut hit = sgdb_id.and_then(|id| list.iter().find(|g| as_int(&g["sgdbId"]) == Some(id)));
+    if hit.is_none() && !name.is_empty() {
+        let mut best: Option<(&Value, f64)> = None;
+        for g in &list {
+            let s = similarity(name, g["title"].as_str().unwrap_or(""));
+            if s >= 0.6 && best.is_none_or(|(_, b)| s > b) {
+                best = Some((g, s));
+            }
+        }
+        hit = best.map(|(g, _)| g);
+    }
+    let Some(hit) = hit else {
+        return Ok(json!({ "source": "Lichii", "label": "Not on the list yet", "level": "unknown", "problems": [] }));
+    };
+    let label = hit["status"].as_str().filter(|s| !s.is_empty()).unwrap_or("Untested");
+    let reports = as_int(&hit["reportCount"]).unwrap_or(0);
+    let median = js_string(&hit["median"]);
+    let mut result = json!({
+        "source": "Lichii", "label": label, "level": cemu_level(label),
+        "url": format!("{LICHII_SITE}/games/{}", enc(&js_string(&hit["slug"]))),
+        "summary": if reports > 0 {
+            format!("{reports} report{}{}", if reports == 1 { "" } else { "s" }, if median.is_empty() { String::new() } else { format!(" · most say {median}") })
+        } else { String::new() },
+        "best": if truthy(&hit["best"]["setup"]) { format!("Best result ({}) on {}", js_string(&hit["best"]["outcome"]), js_string(&hit["best"]["setup"])) } else { String::new() },
+        "problems": [], "lastTest": null,
+    });
+    if reports > 0 {
+        let data = get_json(st, &format!("{LICHII_SITE}/api/reports?gameId={}&page=1", js_string(&hit["sgdbId"]))).await?;
+        if let Some(r) = data["reports"].as_array().and_then(|rs| rs.first()) {
+            let build_text = js_string(&r["build"]);
+            let build = LICHII_BUILD.captures(&build_text).map(|c| format!("Lichii build {}", &c[1])).unwrap_or(build_text);
+            let version = [build, js_string(&r["outcome"]), date_of(&r["createdAt"])].into_iter().filter(|s| !s.is_empty()).collect::<Vec<_>>().join(" · ");
+            result["lastTest"] = json!({
+                "version": version,
+                "system": joined(&[&r["gpu"], &r["os"], &r["graphicsApi"]], " · "),
+                "result": take_chars(&joined(&[&r["summary"], &r["details"]], " "), 400),
+                "tester": js_string(&r["name"]),
+            });
+        }
+    }
+    Ok(result)
+}
+
+/// game_id: title ID or disc ID read from the ROM file. name: the game's official name if known.
+/// sgdb_id: the game's SteamGridDB ID, which Lichii's list uses.
+pub async fn lookup(st: &AppState, platform: &str, game_id: Option<&str>, name: &str, sgdb_id: Option<i64>) -> Result<Option<Value>, String> {
+    Ok(match platform {
+        "Switch 2" if sgdb_id.is_some() || !name.is_empty() => Some(for_lichii(st, sgdb_id, name).await?),
+        "3DS" if game_id.is_some() || !name.is_empty() => Some(for_azahar(st, game_id, name).await?),
+        "GameCube" | "Wii" if game_id.is_some() => Some(for_dolphin(st, game_id.unwrap()).await?),
+        "Wii U" if !name.is_empty() => Some(for_cemu(st, name).await?),
+        _ => None,
+    })
+}

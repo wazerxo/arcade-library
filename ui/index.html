@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self' file:; img-src 'self' file: data: https:; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' data: https://fonts.gstatic.com; script-src 'self'; connect-src 'self'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self' file:; img-src 'self' file: data: https: http://media.localhost; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' data: https://fonts.gstatic.com; script-src 'self'; connect-src 'self' ipc: http://ipc.localhost">
   <title>Arcade — Your game library</title>
   <link rel="stylesheet" href="style.css">
 </head>
@@ -144,6 +144,6 @@
   </dialog>
   <dialog id="shot-dialog" class="shot-dialog"><img id="shot-image" alt=""></dialog>
   <div id="context-menu" class="context-menu hidden"></div>
-  <script src="app.js"></script>
+  <script src="tauri-bridge.js"></script>
 </body>
 </html>

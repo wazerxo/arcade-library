@@ -1,0 +1,498 @@
+// Arcade Library: a Windows desktop library and launcher for emulator games.
+// The interface is the HTML/CSS/JS in ../ui; this file connects it to the Rust side.
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+
+mod compat;
+mod db;
+mod igdb;
+mod library;
+mod media;
+mod migrate;
+mod playtime;
+mod secrets;
+mod sgdb;
+mod text;
+
+use db::{as_int, iso_now, Db, GameExt};
+use serde_json::{json, Map, Value};
+use std::collections::HashSet;
+use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex, MutexGuard};
+use std::time::Instant;
+use tauri::{AppHandle, Emitter, Manager, RunEvent, State, WebviewUrl, WebviewWindowBuilder};
+
+pub struct AppState {
+    db: Mutex<Db>,
+    db_file: PathBuf,
+    pub media_dir: PathBuf,
+    pub cache_dir: PathBuf,
+    /// Windows' roaming AppData folder, where emulators keep their records.
+    pub app_data: PathBuf,
+    pub documents: Option<PathBuf>,
+    pub http: reqwest::Client,
+    /// Emulators started by Arcade that are still running, by process ID.
+    pub running: Mutex<HashSet<u32>>,
+    pub igdb: igdb::Session,
+    igdb_busy: AtomicBool,
+    pub sgdb_last: tokio::sync::Mutex<Option<Instant>>,
+    pub azahar: tokio::sync::Mutex<Option<(i64, Value)>>,
+}
+
+impl AppState {
+    pub fn db(&self) -> MutexGuard<'_, Db> {
+        self.db.lock().unwrap_or_else(|e| e.into_inner())
+    }
+    /// Saves the library. Writes a new file and swaps it in, so a crash can't leave half a file.
+    pub fn write(&self, db: &Db) {
+        let result = (|| -> std::io::Result<()> {
+            if let Some(dir) = self.db_file.parent() {
+                std::fs::create_dir_all(dir)?;
+            }
+            let tmp = self.db_file.with_extension("json.tmp");
+            std::fs::write(&tmp, serde_json::to_string_pretty(&db.to_value())?)?;
+            std::fs::rename(&tmp, &self.db_file)
+        })();
+        if let Err(e) = result {
+            eprintln!("[library] could not save {}: {e}", self.db_file.display());
+        }
+    }
+}
+
+/// Progress messages and per-game updates sent to the page while game info is fetched.
+pub struct Hooks<'a> {
+    app: &'a AppHandle,
+    st: &'a AppState,
+    saved: AtomicUsize,
+}
+impl Hooks<'_> {
+    pub fn progress(&self, p: Value) {
+        let _ = self.app.emit("arcade:igdb-progress", p);
+    }
+    pub fn saved(&self, update: Value) {
+        let _ = self.app.emit("arcade:game-updated", update);
+        if (self.saved.fetch_add(1, Ordering::Relaxed) + 1) % 5 == 0 {
+            let db = self.st.db();
+            self.st.write(&db);
+        }
+    }
+}
+
+type St<'a> = State<'a, Arc<AppState>>;
+type Res<T> = Result<T, String>;
+
+/// Runs file work off the async threads.
+async fn blocking<T: Send + 'static>(st: &Arc<AppState>, f: impl FnOnce(&AppState) -> T + Send + 'static) -> Res<T> {
+    let st = st.clone();
+    tauri::async_runtime::spawn_blocking(move || f(&st)).await.map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+async fn initial_data(st: St<'_>) -> Res<Value> {
+    blocking(&st, |st| {
+        let mut db = st.db();
+        if db.games.is_empty() {
+            library::scan_roms(st, &mut db);
+        } else {
+            library::import_playtime(st, &mut db);
+            st.write(&db);
+        }
+        json!({
+            "games": db.games, "favorites": db.favorites, "recent": db.recent,
+            "collections": db.collections, "settings": db.settings, "igdb": igdb::status(&db),
+        })
+    })
+    .await
+}
+
+#[tauri::command]
+async fn scan(st: St<'_>) -> Res<Value> {
+    blocking(&st, |st| json!(library::scan_roms(st, &mut st.db()))).await
+}
+
+#[tauri::command]
+async fn get_settings(st: St<'_>) -> Res<Value> {
+    Ok(Value::Object(st.db().settings.clone()))
+}
+
+#[tauri::command]
+async fn save_settings(st: St<'_>, settings: Value) -> Res<Value> {
+    let mut db = st.db();
+    let incoming = settings.as_object().cloned().unwrap_or_default();
+    let mut emulators = db.emulators();
+    if let Some(Value::Object(e)) = incoming.get("emulators") {
+        emulators.extend(e.clone());
+    }
+    for (k, v) in incoming {
+        if k != "emulators" {
+            db.settings.insert(k, v);
+        }
+    }
+    db.settings.insert("emulators".into(), Value::Object(emulators));
+    st.write(&db);
+    Ok(Value::Object(db.settings.clone()))
+}
+
+#[tauri::command]
+async fn browse_executable(window: tauri::WebviewWindow) -> Res<String> {
+    use tauri_plugin_dialog::DialogExt;
+    let (tx, rx) = tokio::sync::oneshot::channel();
+    window
+        .dialog()
+        .file()
+        .set_parent(&window)
+        .set_title("Choose emulator executable")
+        .add_filter("Windows applications", &["exe"])
+        .pick_file(move |picked| {
+            let _ = tx.send(picked);
+        });
+    let picked = rx.await.ok().flatten().and_then(|p| p.into_path().ok());
+    Ok(picked.map(|p| p.display().to_string()).unwrap_or_default())
+}
+
+#[tauri::command]
+async fn save_library(st: St<'_>, data: Value) -> Res<()> {
+    let mut db = st.db();
+    let list = |k: &str| data.get(k).and_then(Value::as_array).cloned().unwrap_or_default();
+    db.favorites = list("favorites");
+    db.recent = list("recent").iter().filter_map(|v| v.as_str().map(String::from)).collect();
+    db.collections = list("collections");
+    if let Some(cleared) = data.get("recentClearedAt").filter(|v| db::truthy(v)) {
+        db.extra.insert("recentClearedAt".into(), cleared.clone());
+    }
+    for item in list("games") {
+        let Value::Object(item) = item else { continue };
+        let stored = db.games.iter_mut().find(|g| match g.path() {
+            Some(p) => Some(p) == item.get("path").and_then(Value::as_str),
+            None => g.title() == item.title(),
+        });
+        match stored {
+            Some(stored) => {
+                stored.set("title", item.title());
+                stored.set("platform", item.platform());
+                stored.set("favorite", item.flag("favorite"));
+                let cover = if item.flag("cover") { item.str("cover").to_string() } else { stored.str("cover").to_string() };
+                stored.set("cover", cover);
+                for key in ["notes", "runsRating", "runsNote"] {
+                    if let Some(v) = item.get(key) {
+                        stored.set(key, v.clone());
+                    }
+                }
+                if let Some(p) = item.path() {
+                    stored.set("path", p);
+                }
+            }
+            None => db.games.push(item),
+        }
+    }
+    st.write(&db);
+    Ok(())
+}
+
+#[tauri::command]
+async fn game_details(st: St<'_>, title: String) -> Res<Value> {
+    blocking(&st, move |st| library::details(&st.db(), &title)).await
+}
+
+#[tauri::command]
+async fn show_in_folder(st: St<'_>, title: String) -> Res<bool> {
+    let path = st.db().game(&title).and_then(|g| g.path().map(String::from));
+    match path.filter(|p| std::path::Path::new(p).exists()) {
+        Some(p) => Ok(tauri_plugin_opener::reveal_item_in_dir(p).is_ok()),
+        None => Ok(false),
+    }
+}
+
+#[tauri::command]
+async fn launch(app: AppHandle, st: St<'_>, title: String, emulator: Option<String>) -> Res<Value> {
+    library::launch(&app, &st, &title, emulator.as_deref())
+}
+
+#[tauri::command]
+async fn igdb_set_keys(st: St<'_>, client_id: Option<String>, client_secret: Option<String>) -> Res<Value> {
+    {
+        let mut db = st.db();
+        let mut saved = db.obj("igdb");
+        saved.set("clientId", client_id.unwrap_or_default().trim());
+        let secret = client_secret.unwrap_or_default();
+        if !secret.is_empty() {
+            saved.remove("secretDpapi");
+            saved.remove("secretPlain");
+            match secrets::encrypt(secret.trim()) {
+                Some(sealed) => saved.set("secretDpapi", sealed),
+                None => saved.set("secretPlain", secret.trim()),
+            }
+        }
+        db.extra.insert("igdb".into(), Value::Object(saved));
+        st.write(&db);
+    }
+    let outcome = igdb::test(&st).await;
+    Ok(with_status(&st, outcome))
+}
+
+#[tauri::command]
+async fn sgdb_set_key(st: St<'_>, key: Option<String>) -> Res<Value> {
+    let value = key.unwrap_or_default().trim().to_string();
+    {
+        let mut db = st.db();
+        let mut saved = Map::new();
+        if !value.is_empty() {
+            match secrets::encrypt(&value) {
+                Some(sealed) => saved.set("keyDpapi", sealed),
+                None => saved.set("keyPlain", value.clone()),
+            }
+        }
+        db.extra.insert("sgdb".into(), Value::Object(saved));
+        st.write(&db);
+    }
+    let outcome = if value.is_empty() { Ok(()) } else { sgdb::test(&st).await };
+    Ok(with_status(&st, outcome))
+}
+
+/// { ok, error?, clientId, hasSecret, hasSgdbKey } for Settings.
+fn with_status(st: &AppState, outcome: Res<()>) -> Value {
+    let mut v = igdb::status(&st.db());
+    match outcome {
+        Ok(()) => v["ok"] = true.into(),
+        Err(e) => {
+            v["ok"] = false.into();
+            v["error"] = e.into();
+        }
+    }
+    v
+}
+
+/// Clears the "busy" flag however the fetch ends.
+struct Busy<'a>(&'a AtomicBool);
+impl Drop for Busy<'_> {
+    fn drop(&mut self) {
+        self.0.store(false, Ordering::SeqCst);
+    }
+}
+
+/// Game info from IGDB first, then banners from SteamGridDB, for whichever keys are set.
+#[tauri::command]
+async fn igdb_fetch(app: AppHandle, st: St<'_>, only_missing: Option<bool>) -> Res<Value> {
+    if st.igdb_busy.load(Ordering::SeqCst) {
+        return Err("Game info is already being fetched.".into());
+    }
+    let status = igdb::status(&st.db());
+    let has_igdb = db::truthy(&status["clientId"]) && status["hasSecret"] == true;
+    let has_sgdb = status["hasSgdbKey"] == true;
+    if !has_igdb && !has_sgdb {
+        return Err("Add your IGDB keys or SteamGridDB key in Settings first.".into());
+    }
+    if st.igdb_busy.swap(true, Ordering::SeqCst) {
+        return Err("Game info is already being fetched.".into());
+    }
+    let _busy = Busy(&st.igdb_busy);
+    let hooks = Hooks { app: &app, st: &st, saved: AtomicUsize::new(0) };
+    let only_missing = only_missing.unwrap_or(true);
+    let mut result = json!({ "matched": 0, "notFound": [], "failed": [], "banners": 0, "noBanner": [], "igdb": false, "sgdb": false });
+    let outcome: Res<()> = async {
+        if has_igdb {
+            for (k, v) in igdb::fetch_all(&st, only_missing, &hooks).await? {
+                result[k] = v;
+            }
+            result["igdb"] = true.into();
+        }
+        if has_sgdb {
+            let banners = sgdb::fetch_all(&st, only_missing, &hooks).await?;
+            let mut failed = result["failed"].as_array().cloned().unwrap_or_default();
+            failed.extend(banners["failed"].as_array().cloned().unwrap_or_default());
+            result["banners"] = banners["banners"].clone();
+            result["noBanner"] = banners["noBanner"].clone();
+            result["failed"] = failed.into();
+            result["sgdb"] = true.into();
+        }
+        Ok(())
+    }
+    .await;
+    st.write(&st.db());
+    outcome.map(|_| result)
+}
+
+/// Bump when the sources change, so results saved by an older version are looked up again.
+const COMPAT_VERSION: i64 = 4;
+
+/// How well a game runs, from the emulator's public compatibility list. Saved per game and rechecked weekly.
+#[tauri::command]
+async fn compatibility(st: St<'_>, title: String, refresh: Option<bool>) -> Res<Value> {
+    let Some(game) = st.db().game(&title).cloned() else { return Ok(Value::Null) };
+    let saved = game.get("compat").cloned().filter(|c| c.is_object());
+    if let Some(c) = &saved {
+        let checked = c["checkedAt"].as_str().and_then(|t| chrono::DateTime::parse_from_rfc3339(t).ok());
+        let fresh = as_int(&c["v"]) == Some(COMPAT_VERSION) && checked.is_some_and(|t| chrono::Utc::now().signed_duration_since(t) < chrono::Duration::days(7));
+        if fresh && !refresh.unwrap_or(false) {
+            return Ok(c.clone());
+        }
+    }
+    let id = {
+        let game = game.clone();
+        blocking(&st, move |_| playtime::game_id(&game)).await?
+    };
+    let name = game.get("info").and_then(|i| i["name"].as_str()).filter(|n| !n.is_empty()).map(String::from).unwrap_or_else(|| text::search_title(game.title()));
+    let sgdb_id = game.get("sgdbId").filter(|v| db::truthy(v)).and_then(as_int);
+    match compat::lookup(&st, game.platform(), id.as_deref(), &name, sgdb_id).await {
+        Ok(result) => {
+            let mut c = match result {
+                Some(Value::Object(m)) => m,
+                _ => Map::from_iter([("none".to_string(), Value::Bool(true))]),
+            };
+            c.set("v", COMPAT_VERSION);
+            c.set("checkedAt", iso_now());
+            let c = Value::Object(c);
+            let mut db = st.db();
+            if let Some(g) = db.game_mut(&title) {
+                g.set("compat", c.clone());
+            }
+            st.write(&db);
+            Ok(c)
+        }
+        // Offline or the site is down: keep showing the last result we had.
+        Err(e) => match saved {
+            Some(mut c) => {
+                c["stale"] = true.into();
+                Ok(c)
+            }
+            None => Err(e),
+        },
+    }
+}
+
+#[tauri::command]
+async fn sgdb_choices(st: St<'_>, title: String) -> Res<Vec<Value>> {
+    if st.db().game(&title).is_none() {
+        return Err("Game not found in library.".into());
+    }
+    let list = sgdb::choices(&st, &title).await?;
+    st.write(&st.db());
+    Ok(list)
+}
+
+#[tauri::command]
+async fn sgdb_pick(st: St<'_>, title: String, hero_id: Value) -> Res<Value> {
+    let update = sgdb::pick(&st, &title, &hero_id).await?;
+    st.write(&st.db());
+    Ok(update)
+}
+
+#[tauri::command]
+async fn igdb_candidates(st: St<'_>, query: Option<String>, title: Option<String>) -> Res<Vec<Value>> {
+    let title = title.unwrap_or_default();
+    let platform = st.db().game(&title).map(|g| g.platform().to_string());
+    let text = query.filter(|q| !q.is_empty()).unwrap_or_else(|| title.clone());
+    igdb::candidates(&st, &text, platform.as_deref()).await
+}
+
+#[tauri::command]
+async fn igdb_apply(st: St<'_>, title: String, igdb_id: Value) -> Res<Value> {
+    if st.db().game(&title).is_none() {
+        return Err("Game not found in library.".into());
+    }
+    let id = as_int(&igdb_id).ok_or("That IGDB game could not be found.")?;
+    let update = igdb::apply_id(&st, &title, id).await?;
+    st.write(&st.db());
+    Ok(update)
+}
+
+/// Opens only the sites the app links to.
+#[tauri::command]
+async fn open_external(url: String) -> Res<bool> {
+    const ALLOWED: [&str; 9] = ["dev.twitch.tv", "www.igdb.com", "igdb.com", "api-docs.igdb.com", "www.steamgriddb.com", "steamgriddb.com", "wiki.dolphin-emu.org", "wiki.cemu.info", "lichii.zortos.me"];
+    let Ok(u) = url::Url::parse(&url) else { return Ok(false) };
+    if u.scheme() != "https" || !u.host_str().is_some_and(|h| ALLOWED.contains(&h)) {
+        return Ok(false);
+    }
+    Ok(tauri_plugin_opener::open_url(u.as_str(), None::<&str>).is_ok())
+}
+
+fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
+    let paths = app.path();
+    let data_dir = paths.app_data_dir()?;
+    let app_data = paths.data_dir()?;
+    let db_file = data_dir.join("library.json");
+    let media_dir = data_dir.join("media");
+    if let Some(note) = migrate::from_electron(&app_data, &db_file, &media_dir) {
+        eprintln!("[migrate] {note}");
+    }
+    let db = match std::fs::read_to_string(&db_file) {
+        Ok(text) => match serde_json::from_str::<Value>(text.trim_start_matches('\u{feff}')) {
+            Ok(v) => Db::from_value(v),
+            Err(e) => {
+                // Keep the unreadable file instead of overwriting it with an empty library.
+                let backup = db_file.with_extension(format!("unreadable-{}.json", chrono::Utc::now().format("%Y%m%d-%H%M%S")));
+                let _ = std::fs::copy(&db_file, &backup);
+                eprintln!("[library] {} could not be read ({e}); a copy was kept at {}", db_file.display(), backup.display());
+                Db::default()
+            }
+        },
+        Err(_) => Db::default(),
+    };
+    let http = reqwest::Client::builder()
+        .user_agent(compat::USER_AGENT)
+        .connect_timeout(std::time::Duration::from_secs(15))
+        .timeout(std::time::Duration::from_secs(60))
+        .build()?;
+    app.manage(Arc::new(AppState {
+        db: Mutex::new(db),
+        db_file,
+        media_dir,
+        cache_dir: data_dir.join("cache"),
+        app_data,
+        documents: paths.document_dir().ok(),
+        http,
+        running: Mutex::new(HashSet::new()),
+        igdb: igdb::Session::default(),
+        igdb_busy: AtomicBool::new(false),
+        sgdb_last: tokio::sync::Mutex::new(None),
+        azahar: tokio::sync::Mutex::new(None),
+    }));
+    WebviewWindowBuilder::new(app, "main", WebviewUrl::App("index.html".into()))
+        .title("Arcade Library")
+        .inner_size(1480.0, 940.0)
+        .min_inner_size(900.0, 650.0)
+        .background_color(tauri::window::Color(20, 20, 20, 255))
+        .build()?;
+    Ok(())
+}
+
+fn main() {
+    tauri::Builder::default()
+        .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_opener::init())
+        .register_uri_scheme_protocol("media", media::handle)
+        .setup(setup)
+        .invoke_handler(tauri::generate_handler![
+            initial_data,
+            scan,
+            get_settings,
+            save_settings,
+            browse_executable,
+            save_library,
+            game_details,
+            show_in_folder,
+            launch,
+            igdb_set_keys,
+            sgdb_set_key,
+            igdb_fetch,
+            compatibility,
+            sgdb_choices,
+            sgdb_pick,
+            igdb_candidates,
+            igdb_apply,
+            open_external
+        ])
+        .build(tauri::generate_context!())
+        .expect("Arcade Library could not start")
+        .run(|app, event| {
+            // Closing the window while a game runs keeps Arcade open in the background until the
+            // emulator closes, so that session's playtime is still saved.
+            if let RunEvent::ExitRequested { api, code: None, .. } = event {
+                let st = app.state::<Arc<AppState>>();
+                if !st.running.lock().unwrap_or_else(|e| e.into_inner()).is_empty() {
+                    api.prevent_exit();
+                }
+            }
+        });
+}

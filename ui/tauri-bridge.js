@@ -1,0 +1,40 @@
+// In the Rust (Tauri) app, gives the page the same window.arcade API that electron/preload.cjs
+// gives it in Electron, then starts app.js. In Electron, window.arcade already exists.
+(async () => {
+  const tauri = window.__TAURI__;
+  if (tauri && !window.arcade) {
+    const { invoke } = tauri.core, { listen } = tauri.event;
+    const on = name => callback => { listen(name, event => callback(event.payload)); };
+    let initial = null;
+    try { initial = await invoke('initial_data'); }
+    catch (error) { console.error(error); alert(`Arcade could not load your library:\n${error}`); }
+    window.arcade = {
+      getInitialData: () => initial,
+      scan: () => invoke('scan'),
+      launch: (title, emulator) => invoke('launch', { title, emulator: emulator ?? null }),
+      getSettings: () => invoke('get_settings'),
+      saveSettings: settings => invoke('save_settings', { settings }),
+      browseExecutable: () => invoke('browse_executable'),
+      onPlaytime: on('arcade:playtime'),
+      saveLibrary: data => { invoke('save_library', { data }).catch(console.error); },
+      gameDetails: title => invoke('game_details', { title }),
+      showInFolder: title => invoke('show_in_folder', { title }),
+      igdbSetKeys: keys => invoke('igdb_set_keys', { clientId: keys?.clientId ?? '', clientSecret: keys?.clientSecret ?? '' }),
+      igdbFetch: options => invoke('igdb_fetch', { onlyMissing: options?.onlyMissing ?? true }),
+      igdbCandidates: (query, title) => invoke('igdb_candidates', { query, title }),
+      igdbApply: (title, igdbId) => invoke('igdb_apply', { title, igdbId }),
+      onIgdbProgress: on('arcade:igdb-progress'),
+      onGameUpdated: on('arcade:game-updated'),
+      openExternal: url => invoke('open_external', { url }),
+      sgdbSetKey: key => invoke('sgdb_set_key', { key }),
+      sgdbChoices: title => invoke('sgdb_choices', { title }),
+      sgdbPick: (title, heroId) => invoke('sgdb_pick', { title, heroId }),
+      compatibility: (title, refresh) => invoke('compatibility', { title, refresh: !!refresh })
+    };
+    // No browser menu (Back, Reload, Inspect…) on right-click, except in text fields for copy and paste.
+    document.addEventListener('contextmenu', e => { if (!e.target.closest?.('input, textarea')) e.preventDefault(); });
+  }
+  const script = document.createElement('script');
+  script.src = 'app.js';
+  document.body.appendChild(script);
+})();
