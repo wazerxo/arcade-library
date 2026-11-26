@@ -1,8 +1,12 @@
-const { app, BrowserWindow, ipcMain, dialog, shell } = require('electron');
+const { app, BrowserWindow, ipcMain, dialog, shell, safeStorage } = require('electron');
 const { spawn } = require('node:child_process');
 const fs = require('node:fs');
 const path = require('node:path');
 const { applyEmulatorPlaytime, gameId } = require('./emulator-playtime.cjs');
+const { createIgdb } = require('./igdb.cjs');
+const { createSteamGridDb } = require('./steamgriddb.cjs');
+const { createCompatibility } = require('./compatibility.cjs');
+const { searchTitle } = require('./igdb.cjs');
 
 const ROM_ROOT = 'E:\\roms';
 const defaultSettings = {
@@ -119,7 +123,7 @@ function importEmulatorPlaytime() {
 function initialData() {
   if (!db.games.length) scanRoms();
   else { importEmulatorPlaytime(); writeDb(); }
-  return { games: db.games, favorites: db.favorites, recent: db.recent, collections: db.collections, settings: db.settings };
+  return { games: db.games, favorites: db.favorites, recent: db.recent, collections: db.collections, settings: db.settings, igdb: igdbStatus() };
 }
 function makeWindow() {
   win = new BrowserWindow({
@@ -253,8 +257,135 @@ ipcMain.handle('arcade:launch', async (_event, { title, emulator: choice }) => {
   return { started: true, pid: child.pid, emulator: key };
 });
 
+// ---------- IGDB game info ----------
+// The Client Secret is encrypted with Windows' own protection (safeStorage) and never sent to the page.
+function igdbKeys() {
+  const saved = db.igdb || {};
+  let clientSecret = '';
+  try {
+    if (saved.secretEncrypted && safeStorage.isEncryptionAvailable()) clientSecret = safeStorage.decryptString(Buffer.from(saved.secretEncrypted, 'base64'));
+    else clientSecret = saved.secretPlain || '';
+  } catch {}
+  return { clientId: saved.clientId || '', clientSecret };
+}
+function igdbStatus() {
+  const saved = db.igdb || {};
+  return { clientId: saved.clientId || '', hasSecret: !!(saved.secretEncrypted || saved.secretPlain), hasSgdbKey: !!(db.sgdb?.keyEncrypted || db.sgdb?.keyPlain) };
+}
+// The SteamGridDB API key is stored the same way as the IGDB secret.
+function sgdbKey() {
+  const saved = db.sgdb || {};
+  try {
+    if (saved.keyEncrypted && safeStorage.isEncryptionAvailable()) return safeStorage.decryptString(Buffer.from(saved.keyEncrypted, 'base64'));
+  } catch { return ''; }
+  return saved.keyPlain || '';
+}
+let igdb = null, sgdb = null, igdbBusy = false;
+const gameUpdate = g => ({ title: g.title, cover: g.cover || '', hero: g.hero || '', heroSource: g.heroSource || '', heroPinned: !!g.heroPinned, screenshots: g.screenshots || [], info: g.info || null });
+ipcMain.handle('arcade:igdb-set-keys', async (_event, { clientId, clientSecret }) => {
+  const saved = db.igdb || {};
+  db.igdb = { ...saved, clientId: String(clientId || '').trim() };
+  if (clientSecret) {
+    delete db.igdb.secretEncrypted; delete db.igdb.secretPlain;
+    if (safeStorage.isEncryptionAvailable()) db.igdb.secretEncrypted = safeStorage.encryptString(String(clientSecret).trim()).toString('base64');
+    else db.igdb.secretPlain = String(clientSecret).trim();
+  }
+  writeDb();
+  try { await igdb.test(); return { ok: true, ...igdbStatus() }; }
+  catch (error) { return { ok: false, error: error.message, ...igdbStatus() }; }
+});
+ipcMain.handle('arcade:sgdb-set-key', async (_event, key) => {
+  const value = String(key || '').trim();
+  db.sgdb = {};
+  if (value) {
+    if (safeStorage.isEncryptionAvailable()) db.sgdb.keyEncrypted = safeStorage.encryptString(value).toString('base64');
+    else db.sgdb.keyPlain = value;
+  }
+  writeDb();
+  if (!value) return { ok: true, ...igdbStatus() };
+  try { await sgdb.test(); return { ok: true, ...igdbStatus() }; }
+  catch (error) { return { ok: false, error: error.message, ...igdbStatus() }; }
+});
+// Game info from IGDB first, then banners from SteamGridDB, for whichever keys are set.
+ipcMain.handle('arcade:igdb-fetch', async (_event, { onlyMissing = true } = {}) => {
+  if (igdbBusy) throw new Error('Game info is already being fetched.');
+  const status = igdbStatus();
+  if (!(status.clientId && status.hasSecret) && !status.hasSgdbKey) throw new Error('Add your IGDB keys or SteamGridDB key in Settings first.');
+  igdbBusy = true;
+  let saved = 0;
+  const hooks = {
+    onlyMissing,
+    onProgress: p => win?.webContents.send('arcade:igdb-progress', p),
+    onSaved: g => { win?.webContents.send('arcade:game-updated', gameUpdate(g)); if (++saved % 5 === 0) writeDb(); }
+  };
+  try {
+    const result = { matched: 0, notFound: [], failed: [], banners: 0, noBanner: [], igdb: false, sgdb: false };
+    if (status.clientId && status.hasSecret) Object.assign(result, await igdb.fetchAll(db.games, hooks), { igdb: true });
+    if (status.hasSgdbKey) {
+      const banners = await sgdb.fetchAll(db.games, hooks);
+      Object.assign(result, { banners: banners.banners, noBanner: banners.noBanner, failed: [...result.failed, ...banners.failed], sgdb: true });
+    }
+    return result;
+  } finally { igdbBusy = false; writeDb(); }
+});
+// How well a game runs, from the emulator's public compatibility list. Saved per game and rechecked weekly.
+let compat = null;
+ipcMain.handle('arcade:compatibility', async (_event, { title, refresh = false }) => {
+  const game = db.games.find(g => g.title === title);
+  if (!game) return null;
+  const fresh = game.compat && Date.now() - new Date(game.compat.checkedAt).getTime() < 7 * 24 * 60 * 60 * 1000;
+  if (fresh && !refresh) return game.compat;
+  try {
+    const result = await compat.lookup(game.platform, { gameId: gameId(game), name: game.info?.name || searchTitle(game.title) });
+    game.compat = result ? { ...result, checkedAt: new Date().toISOString() } : { none: true, checkedAt: new Date().toISOString() };
+    writeDb();
+    return game.compat;
+  } catch (error) {
+    // Offline or the site is down: keep showing the last result we had.
+    if (game.compat) return { ...game.compat, stale: true };
+    throw error;
+  }
+});
+ipcMain.handle('arcade:sgdb-choices', async (_event, title) => {
+  const game = db.games.find(g => g.title === title);
+  if (!game) throw new Error('Game not found in library.');
+  const choices = await sgdb.choices(game);
+  writeDb();
+  return choices;
+});
+ipcMain.handle('arcade:sgdb-pick', async (_event, { title, heroId }) => {
+  const game = db.games.find(g => g.title === title);
+  if (!game) throw new Error('Game not found in library.');
+  if (heroId === 'none') { game.hero = ''; game.heroSource = ''; game.heroPinned = true; }
+  else await sgdb.pick(game, heroId);
+  writeDb();
+  return gameUpdate(game);
+});
+ipcMain.handle('arcade:igdb-candidates', async (_event, { query, title }) => {
+  const game = db.games.find(g => g.title === title);
+  return igdb.candidates(String(query || title || ''), game?.platform);
+});
+ipcMain.handle('arcade:igdb-apply', async (_event, { title, igdbId }) => {
+  const game = db.games.find(g => g.title === title);
+  if (!game) throw new Error('Game not found in library.');
+  await igdb.applyId(game, igdbId);
+  writeDb();
+  return gameUpdate(game);
+});
+// Opens only the IGDB and Twitch pages the app links to.
+ipcMain.handle('arcade:open-external', (_event, url) => {
+  try {
+    const u = new URL(url);
+    if (u.protocol === 'https:' && ['dev.twitch.tv', 'www.igdb.com', 'igdb.com', 'api-docs.igdb.com', 'www.steamgriddb.com', 'steamgriddb.com', 'wiki.dolphin-emu.org', 'wiki.cemu.info'].includes(u.hostname)) { shell.openExternal(u.href); return true; }
+  } catch {}
+  return false;
+});
+
 app.whenReady().then(() => {
   dbFile = path.join(app.getPath('userData'), 'library.json');
+  igdb = createIgdb({ getKeys: igdbKeys, mediaDir: path.join(app.getPath('userData'), 'media') });
+  sgdb = createSteamGridDb({ getKey: sgdbKey, mediaDir: path.join(app.getPath('userData'), 'media') });
+  compat = createCompatibility({ cacheDir: path.join(app.getPath('userData'), 'cache') });
   readDb();
   makeWindow();
   app.on('activate', () => { if (BrowserWindow.getAllWindows().length === 0) makeWindow(); });

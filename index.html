@@ -49,11 +49,22 @@
         <p class="stats-intro">Arcade keeps your library and playtime locally on this PC.</p>
         <div class="settings-card"><div class="settings-card-head"><div><h2>Game folders</h2><p>Scan the folders where your games are stored.</p></div><button id="scan-games" class="primary">SCAN FOR GAMES</button></div>
           <label class="settings-field">ROM ROOT FOLDER<input id="rom-root" value="E:\roms"></label><p id="scan-status" class="settings-note">Default: E:\roms · scans console subfolders automatically.</p></div>
+        <div class="settings-card" id="igdb-card"><div class="settings-card-head"><div><h2>Game info and art</h2><p>Covers, screenshots and descriptions from IGDB, and wide banners from SteamGridDB, using your own free keys.</p></div><button id="igdb-fetch" class="primary">GET GAME INFO</button></div>
+          <ol class="igdb-steps">
+            <li>Sign in at <button type="button" class="link-button" data-external="https://dev.twitch.tv/console">dev.twitch.tv/console</button> with your Twitch account. Two-factor authentication has to be turned on.</li>
+            <li>Register a new application: any name, OAuth Redirect URL <code>http://localhost</code>, Client Type <b>Confidential</b>.</li>
+            <li>Open it with <b>Manage</b>, copy the Client ID, then press <b>New Secret</b> and copy the Client Secret into the fields below.</li>
+            <li>For banners, sign in at <button type="button" class="link-button" data-external="https://www.steamgriddb.com/profile/preferences/api">steamgriddb.com</button> with Steam, open <b>Preferences &gt; API</b> and generate an API key.</li>
+          </ol>
+          <div class="igdb-keys"><label class="settings-field">CLIENT ID<input id="igdb-client-id" autocomplete="off" spellcheck="false"></label><label class="settings-field">CLIENT SECRET<input id="igdb-client-secret" type="password" autocomplete="off" spellcheck="false"></label><label class="settings-field wide">STEAMGRIDDB API KEY<input id="sgdb-key" type="password" autocomplete="off" spellcheck="false"></label></div>
+          <div class="igdb-actions"><button type="button" id="igdb-save" class="bar-button">SAVE AND TEST KEYS</button><label class="check"><input type="checkbox" id="igdb-refresh-all"> Also refetch games that already have info</label></div>
+          <p id="igdb-status" class="settings-note">Keys are stored encrypted on this PC. Game info from <button type="button" class="link-button" data-external="https://www.igdb.com">IGDB.com</button>, banners from <button type="button" class="link-button" data-external="https://www.steamgriddb.com">SteamGridDB</button>.</p></div>
         <div class="settings-card"><h2>Emulators</h2><p>Arcade launches your games with these executables.</p><div id="emulator-settings"></div><p class="settings-note">Switch 2 asks which emulator to use each time. RetroArch also needs a core DLL selected.</p><button id="save-settings" class="primary">SAVE SETTINGS</button></div>
       </section>
       <section id="game-page" class="game-page hidden">
         <div class="game-hero" id="game-hero">
           <button type="button" class="back-button" id="game-back">‹ Back</button>
+          <button type="button" class="back-button banner-button" id="game-banner">Change banner</button>
           <div class="game-hero-inner">
             <div class="game-poster" id="game-poster"></div>
             <div class="game-hero-text">
@@ -75,12 +86,13 @@
         </div>
         <div class="game-columns">
           <div class="game-main">
-            <section class="game-panel"><h3>About this game</h3><dl class="about-grid" id="game-about"></dl></section>
+            <section class="game-panel"><h3>About this game</h3><p class="game-summary" id="game-summary"></p><dl class="about-grid" id="game-about"></dl><div class="source-note" id="game-source"></div></section>
+            <section class="game-panel hidden" id="shots-panel"><h3>Screenshots</h3><div class="shots" id="game-shots"></div></section>
             <section class="game-panel"><h3>Activity</h3><div id="game-activity"></div></section>
           </div>
           <aside class="game-side">
             <section class="game-panel"><h3>Ready to play</h3><div id="game-ready"></div></section>
-            <section class="game-panel"><h3>How it runs</h3><p class="panel-hint">How well this game runs on your PC. Only you see this.</p>
+            <section class="game-panel"><h3>How it runs</h3><div class="compat" id="game-compat"></div><h4 class="panel-subhead">Your experience</h4><p class="panel-hint">How well it runs on your PC. Only you see this.</p>
               <div class="runs-options" id="runs-options">
                 <button type="button" data-runs="great"><i class="dot great"></i>Plays great</button>
                 <button type="button" data-runs="problems"><i class="dot problems"></i>Has problems</button>
@@ -119,6 +131,18 @@
       <div class="dialog-actions"><button type="button" class="quiet" id="cancel-collection">CANCEL</button><button class="primary">CREATE COLLECTION</button></div>
     </form>
   </dialog>
+  <dialog id="banner-dialog" class="banner-dialog">
+    <div class="dialog-top"><div><span class="eyebrow">STEAMGRIDDB</span><h2>Choose a banner</h2></div><button type="button" class="icon-button" id="close-banner">✕</button></div>
+    <div id="banner-results" class="banner-results"></div>
+  </dialog>
+  <dialog id="match-dialog" class="match-dialog">
+    <form id="match-form">
+      <div class="dialog-top"><div><span class="eyebrow">IGDB</span><h2>Find the right game</h2></div><button type="button" class="icon-button" id="close-match">✕</button></div>
+      <div class="match-search"><input id="match-query" autocomplete="off" spellcheck="false" aria-label="Game name"><button class="primary">SEARCH</button></div>
+      <div id="match-results" class="match-results"></div>
+    </form>
+  </dialog>
+  <dialog id="shot-dialog" class="shot-dialog"><img id="shot-image" alt=""></dialog>
   <div id="context-menu" class="context-menu hidden"></div>
   <script src="app.js"></script>
 </body>

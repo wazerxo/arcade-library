@@ -33,4 +33,14 @@ The installer is written to `dist\`.
 
 Emulator paths can be changed in **Settings**. RetroArch also needs a core DLL selected there; the current RetroArch `cores` folder was empty when checked. The Wii ROM folder is currently empty, so no Wii games will appear until files are added. Azahar was found at `C:\Program Files\Azahar\azahar.exe`.
 
-The app does not download game files, artwork, or descriptions. Game scanning and launching use files already on this PC.
+## Game info and art
+
+Arcade can fetch covers, banners, screenshots and descriptions from [IGDB](https://www.igdb.com) with your own free Twitch developer keys. Add the Client ID and Client Secret in **Settings > Game info and art**, then press **Get game info**. Images are saved under Electron's per-user application data folder (`media`), and the Client Secret is stored encrypted with Windows' own data protection. If a game is matched to the wrong entry, open it and use **Wrong game?** to pick the right one.
+
+Wide banners for the game page come from [SteamGridDB](https://www.steamgriddb.com) with your own free API key (also entered in Settings). Use **Change banner** on a game page to pick another one; games without a banner show a blurred cover.
+
+## How it runs
+
+Each game page shows how well the game runs, from the emulator projects' public compatibility data: Azahar's compatibility list for 3DS, the Dolphin wiki for GameCube and Wii (rating, known problems, latest test report) and the Cemu wiki for Wii U. Results are saved and rechecked weekly. There is no public list for Switch emulators, so Switch and Switch 2 games only show your own rating.
+
+Arcade never downloads game files. Game scanning and launching use files already on this PC.
