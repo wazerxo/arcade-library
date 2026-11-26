@@ -24,6 +24,11 @@
 /* ---------- Base ---------- */
 * { box-sizing: border-box; }
 body { margin: 0; background: var(--bg); color: var(--text); font: 13px Manrope, Arial, sans-serif; }
+/* Like a desktop app: labels and headings can't be highlighted or pictures dragged. Text fields, and the file path
+   and title ID on a game page, can still be selected and copied. */
+body { -webkit-user-select: none; user-select: none; }
+input, textarea, .about-grid dd.mono { -webkit-user-select: text; user-select: text; }
+img { -webkit-user-drag: none; }
 button, input, select { font: inherit; }
 button { color: inherit; cursor: pointer; }
 button:disabled { cursor: default; opacity: .3; }
