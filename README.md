@@ -41,6 +41,6 @@ Wide banners for the game page come from [SteamGridDB](https://www.steamgriddb.c
 
 ## How it runs
 
-Each game page shows how well the game runs, from the emulator projects' public compatibility data: Azahar's compatibility list for 3DS, the Dolphin wiki for GameCube and Wii (rating, known problems, latest test report) and the Cemu wiki for Wii U. Results are saved and rechecked weekly. There is no public list for Switch emulators, so Switch and Switch 2 games only show your own rating.
+Each game page shows how well the game runs, from the emulator projects' public compatibility data: Azahar's compatibility list for 3DS, the Dolphin wiki for GameCube and Wii (rating, known problems, latest test report) and the Cemu wiki for Wii U, and [Lichii's community reports](https://lichii.zortos.me) for Switch 2. Results are saved and rechecked weekly. Eden has no public compatibility list, so Switch games only show your own rating.
 
 Arcade never downloads game files. Game scanning and launching use files already on this PC.

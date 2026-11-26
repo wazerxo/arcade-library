@@ -3,7 +3,8 @@
 //   GameCube -> Dolphin wiki (by disc ID): star rating, known problems, latest test report
 //   Wii      -> same as GameCube
 //   Wii U    -> Cemu wiki (by game name): rating
-// Switch and Switch 2 have no public list at the moment, so they return null.
+//   Switch 2 -> Lichii's community reports (by SteamGridDB ID): result, report count, latest report
+// Switch (Eden) has no public list, so it returns null.
 const fs = require('node:fs');
 const path = require('node:path');
 const { similarity } = require('./igdb.cjs');
@@ -13,6 +14,9 @@ const AZAHAR_LIST = 'https://raw.githubusercontent.com/azahar-emu/compatibility-
 const AZAHAR = { 0: ['Perfect', 'great'], 1: ['Great', 'great'], 2: ['Okay', 'okay'], 3: ['Bad', 'bad'], 4: ['Intro / menu only', 'bad'], 5: ["Won't boot", 'broken'], 99: ['Not tested yet', 'unknown'] };
 const DOLPHIN = { 5: ['Perfect', 'great'], 4: ['Playable', 'great'], 3: ['Runs, with problems', 'okay'], 2: ['Starts, then breaks', 'bad'], 1: ['Broken', 'broken'] };
 const CEMU = { perfect: 'great', playable: 'great', runs: 'okay', loads: 'bad', unplayable: 'broken' };
+// Lichii's site uses the same five words, plus "Untested".
+const LICHII_SITE = 'https://lichii.zortos.me';
+
 const DAY = 24 * 60 * 60 * 1000;
 
 // Plain text from a bit of wiki markup.
@@ -41,8 +45,11 @@ function problems(wikitext) {
 
 function createCompatibility({ cacheDir, fetchImpl = fetch }) {
   async function getJson(url) {
-    const res = await fetchImpl(url, { headers: { 'User-Agent': USER_AGENT, Accept: 'application/json' } });
-    if (!res.ok) throw new Error(`Compatibility lookup failed (error ${res.status}).`);
+    const host = new URL(url).hostname;
+    let res;
+    try { res = await fetchImpl(url, { headers: { 'User-Agent': USER_AGENT, Accept: 'application/json' } }); }
+    catch { throw new Error(`couldn't reach ${host}. The site may be down for a moment.`); }
+    if (!res.ok) throw new Error(`${host} answered with error ${res.status}.`);
     return res.json();
   }
 
@@ -93,7 +100,7 @@ function createCompatibility({ cacheDir, fetchImpl = fetch }) {
       source: 'Dolphin wiki', label: stars ? `${stars}/5 · ${label}` : label, level,
       url: `https://wiki.dolphin-emu.org/index.php?title=${encodeURIComponent(page.title.replace(/ /g, '_'))}`,
       problems: problems(page.wikitext),
-      lastTest: last ? { version: last.revision || '', system: [last.OS, last.CPU, last.GPU].filter(Boolean).join(' · '), result: plain(last.result).slice(0, 400), tester: last.tester || '' } : null
+      lastTest: last ? { version: last.revision ? `Dolphin ${last.revision}` : '', system: [last.OS, last.CPU, last.GPU].filter(Boolean).join(' · '), result: plain(last.result).slice(0, 400), tester: last.tester || '' } : null
     };
   }
 
@@ -114,9 +121,43 @@ function createCompatibility({ cacheDir, fetchImpl = fetch }) {
     };
   }
 
+  // Lichii's community reports for Switch 2 games. The site identifies games by their SteamGridDB ID.
+  // It runs on small hardware, so this makes just two requests and the result is saved for a week.
+  async function forLichii(sgdbId, name) {
+    const found = await getJson(`${LICHII_SITE}/api/games?q=${encodeURIComponent(name || '')}`);
+    const list = found.games || [];
+    let hit = sgdbId ? list.find(g => g.sgdbId === Number(sgdbId)) : null;
+    if (!hit && name) hit = list.map(g => ({ g, s: similarity(name, g.title) })).filter(x => x.s >= 0.6).sort((a, b) => b.s - a.s)[0]?.g;
+    if (!hit) return { source: 'Lichii', label: 'Not on the list yet', level: 'unknown', problems: [] };
+    const label = hit.status || 'Untested';
+    const result = {
+      source: 'Lichii', label, level: CEMU[label.toLowerCase()] || 'unknown',
+      url: `${LICHII_SITE}/games/${encodeURIComponent(hit.slug)}`,
+      summary: hit.reportCount ? `${hit.reportCount} report${hit.reportCount === 1 ? '' : 's'}${hit.median ? ` · most say ${hit.median}` : ''}` : '',
+      best: hit.best?.setup ? `Best result (${hit.best.outcome}) on ${hit.best.setup}` : '',
+      problems: [], lastTest: null
+    };
+    if (hit.reportCount) {
+      const { reports = [] } = await getJson(`${LICHII_SITE}/api/reports?gameId=${hit.sgdbId}&page=1`);
+      const r = reports[0];
+      if (r) {
+        const build = (String(r.build || '').match(/build[- ]?(\d+)/i) || [])[1];
+        result.lastTest = {
+          version: [build ? `Lichii build ${build}` : r.build, r.outcome, r.createdAt ? new Date(r.createdAt).toISOString().slice(0, 10) : ''].filter(Boolean).join(' · '),
+          system: [r.gpu, r.os, r.graphicsApi].filter(Boolean).join(' · '),
+          result: [r.summary, r.details].filter(Boolean).join(' ').slice(0, 400),
+          tester: r.name || ''
+        };
+      }
+    }
+    return result;
+  }
+
   return {
     // gameId: title ID or disc ID read from the ROM file. name: the game's official name if known.
-    async lookup(platform, { gameId, name }) {
+    // sgdbId: the game's SteamGridDB ID, which Lichii's list uses.
+    async lookup(platform, { gameId, name, sgdbId }) {
+      if (platform === 'Switch 2') return sgdbId || name ? forLichii(sgdbId, name) : null;
       if (platform === '3DS') return gameId || name ? forAzahar(gameId, name) : null;
       if (platform === 'GameCube' || platform === 'Wii') return gameId ? forDolphin(gameId) : null;
       if (platform === 'Wii U') return name ? forCemu(name) : null;

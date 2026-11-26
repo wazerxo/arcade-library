@@ -330,14 +330,16 @@ ipcMain.handle('arcade:igdb-fetch', async (_event, { onlyMissing = true } = {}) 
 });
 // How well a game runs, from the emulator's public compatibility list. Saved per game and rechecked weekly.
 let compat = null;
+// Bump when the sources change, so results saved by an older version are looked up again.
+const COMPAT_VERSION = 4;
 ipcMain.handle('arcade:compatibility', async (_event, { title, refresh = false }) => {
   const game = db.games.find(g => g.title === title);
   if (!game) return null;
-  const fresh = game.compat && Date.now() - new Date(game.compat.checkedAt).getTime() < 7 * 24 * 60 * 60 * 1000;
+  const fresh = game.compat?.v === COMPAT_VERSION && Date.now() - new Date(game.compat.checkedAt).getTime() < 7 * 24 * 60 * 60 * 1000;
   if (fresh && !refresh) return game.compat;
   try {
-    const result = await compat.lookup(game.platform, { gameId: gameId(game), name: game.info?.name || searchTitle(game.title) });
-    game.compat = result ? { ...result, checkedAt: new Date().toISOString() } : { none: true, checkedAt: new Date().toISOString() };
+    const result = await compat.lookup(game.platform, { gameId: gameId(game), name: game.info?.name || searchTitle(game.title), sgdbId: game.sgdbId });
+    game.compat = { ...(result || { none: true }), v: COMPAT_VERSION, checkedAt: new Date().toISOString() };
     writeDb();
     return game.compat;
   } catch (error) {
@@ -376,7 +378,7 @@ ipcMain.handle('arcade:igdb-apply', async (_event, { title, igdbId }) => {
 ipcMain.handle('arcade:open-external', (_event, url) => {
   try {
     const u = new URL(url);
-    if (u.protocol === 'https:' && ['dev.twitch.tv', 'www.igdb.com', 'igdb.com', 'api-docs.igdb.com', 'www.steamgriddb.com', 'steamgriddb.com', 'wiki.dolphin-emu.org', 'wiki.cemu.info'].includes(u.hostname)) { shell.openExternal(u.href); return true; }
+    if (u.protocol === 'https:' && ['dev.twitch.tv', 'www.igdb.com', 'igdb.com', 'api-docs.igdb.com', 'www.steamgriddb.com', 'steamgriddb.com', 'wiki.dolphin-emu.org', 'wiki.cemu.info', 'lichii.zortos.me'].includes(u.hostname)) { shell.openExternal(u.href); return true; }
   } catch {}
   return false;
 });

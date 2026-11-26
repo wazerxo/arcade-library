@@ -122,13 +122,16 @@ const compatState={};
 function loadCompat(title,refresh=false){if(!window.arcade?.compatibility)return;const token=(compatState[title]?.token||0)+1;compatState[title]={loading:true,data:compatState[title]?.data,token};if(currentGame===title)renderCompat(games.find(g=>g.title===title));
  window.arcade.compatibility(title,refresh).then(d=>{if(compatState[title]?.token===token)compatState[title]={data:d,token}}).catch(e=>{if(compatState[title]?.token===token)compatState[title]={error:String(e.message||e).replace(/^Error invoking remote method '[^']+': (Error: )?/,''),data:compatState[title]?.data,token}}).finally(()=>{if(currentGame===title&&compatState[title]?.token===token)renderCompat(games.find(g=>g.title===title))})}
 function renderCompat(g){const box=$('#game-compat');if(!g||!window.arcade){box.innerHTML='';return}const s=compatState[g.title]||{},d=s.data;
- if(['Switch','Switch 2'].includes(g.platform)){box.innerHTML='<p class="compat-note">There is no public compatibility list for Switch emulators at the moment, so only your own rating below is shown.</p>';return}
+ if(g.platform==='Switch'){box.innerHTML='<p class="compat-note">Eden has no public compatibility list, so only your own rating below is shown.</p>';return}
  if(!d){box.innerHTML=s.error?`<p class="compat-note">Could not check the compatibility list: ${esc(s.error)} <button type="button" class="link-button" data-compat-refresh>Try again</button></p>`:'<p class="compat-note">Checking the emulator\'s compatibility list…</p>';return}
  if(d.none){box.innerHTML='<p class="compat-note">No compatibility list is available for this console.</p>';return}
  const checked=new Date(d.checkedAt).toLocaleDateString('en-US',{month:'short',day:'numeric'});
- box.innerHTML=`<div class="compat-head"><span class="compat-badge"><i class="dot ${esc(d.level)}"></i>${esc(d.label)}</span><span class="compat-source">${esc(d.source)}${d.listedAs&&d.listedAs!==(g.info?.name||g.title)?` · listed as ${esc(d.listedAs)}`:''}</span></div>`+
+ // Only mention the listed name when it really differs, not just by accents, ™ or punctuation.
+ const plainName=t=>String(t||'').normalize('NFD').replace(/[^\p{L}\p{N}]/gu,'').toLowerCase();
+ box.innerHTML=`<div class="compat-head"><span class="compat-badge"><i class="dot ${esc(d.level)}"></i>${esc(d.label)}</span><span class="compat-source">${esc(d.source)}${d.listedAs&&plainName(d.listedAs)!==plainName(g.info?.name||g.title)?` · listed as ${esc(d.listedAs)}`:''}</span></div>`+
+  (d.summary||d.best?`<p class="compat-note">${[d.summary,d.best].filter(Boolean).map(esc).join('<br>')}</p>`:'')+
   (d.problems?.length?`<h5>Known problems</h5>${d.problems.map(p=>`<div class="compat-problem"><strong>${esc(p.title)}</strong>${p.detail?`<span>${esc(p.detail)}</span>`:''}</div>`).join('')}`:'')+
-  (d.lastTest?`<h5>Latest test report</h5><div class="compat-test"><b>${esc([d.lastTest.version&&'Dolphin '+d.lastTest.version,d.lastTest.system].filter(Boolean).join(' · '))}</b>${esc(d.lastTest.result||'No notes.')}</div>`:'')+
+  (d.lastTest?`<h5>Latest test report</h5><div class="compat-test"><b>${esc([d.lastTest.version,d.lastTest.system].filter(Boolean).join(' · '))}</b>${esc(d.lastTest.result||'No notes.')}</div>`:'')+
   `<div class="compat-foot">${d.url?`<button type="button" class="link-button" data-external="${esc(d.url)}">Open on ${esc(d.source)}</button>`:''}<span>Checked ${checked}${d.stale?' · offline, showing the last result':''}</span><button type="button" class="link-button" data-compat-refresh>${s.loading?'Checking…':'Check again'}</button></div>`}
 document.addEventListener('click',e=>{if(e.target.closest('[data-compat-refresh]')&&currentGame)loadCompat(currentGame,true)});
 // ---------- IGDB ----------
