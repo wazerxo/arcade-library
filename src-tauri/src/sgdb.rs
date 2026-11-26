@@ -34,7 +34,15 @@ async fn request(st: &AppState, route: &str) -> Result<Value, String> {
             .header("Accept", "application/json")
             .send()
             .await
-            .map_err(|e| format!("Could not reach SteamGridDB ({e})."))?;
+            .map_err(|e| {
+                if e.is_connect() || e.is_timeout() {
+                    // The site is up but this connection can't reach it: some internet providers block the
+                    // Cloudflare addresses it uses, at times only for a few hours.
+                    "SteamGridDB isn't answering from this internet connection. Your provider may be blocking it for now. Try again later or on another network.".to_string()
+                } else {
+                    format!("Could not reach SteamGridDB ({e}).")
+                }
+            })?;
         match res.status().as_u16() {
             401 => return Err("SteamGridDB rejected the API key. Check it in Settings.".into()),
             404 => return Ok(json!({ "success": false, "data": [] })),
