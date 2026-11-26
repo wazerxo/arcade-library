@@ -260,7 +260,7 @@ dialog::backdrop { background: #050708c9; backdrop-filter: blur(4px); }
 /* SteamGridDB banners are about 3:1, so the header takes that shape and shows the whole banner. */
 .game-hero.has-banner { min-height: 300px; max-height: 760px; aspect-ratio: 1920 / 620; }
 .game-hero > .hero-art.banner { inset: 0; width: 100%; height: 100%; object-position: center; filter: brightness(.85); }
-.banner-button { left: auto; right: 24px; opacity: 0; transition: opacity .16s; }
+.back-button.banner-button { left: auto; right: 24px; padding: 7px 14px; opacity: 0; transition: opacity .16s; }
 .game-hero:hover .banner-button, .banner-button:focus-visible { opacity: 1; }
 .banner-dialog { width: min(860px, calc(100% - 30px)); }
 .banner-results { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 10px; max-height: 60vh; overflow: auto; }
