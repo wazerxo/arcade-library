@@ -2,10 +2,12 @@
 // The interface is the HTML/CSS/JS in ../ui; this file connects it to the Rust side.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod boxart;
 mod compat;
 mod db;
 mod igdb;
 mod library;
+mod manuals;
 mod media;
 mod migrate;
 mod playtime;
@@ -37,6 +39,8 @@ pub struct AppState {
     igdb_busy: AtomicBool,
     pub sgdb_last: tokio::sync::Mutex<Option<Instant>>,
     pub azahar: tokio::sync::Mutex<Option<(i64, Value)>>,
+    /// The LaunchBox box-scan index, once loaded. Held while it downloads, so it downloads once.
+    pub lb_index: tokio::sync::Mutex<Option<Arc<boxart::LbIndex>>>,
 }
 
 impl AppState {
@@ -396,10 +400,36 @@ async fn igdb_apply(st: St<'_>, title: String, igdb_id: Value) -> Res<Value> {
     Ok(update)
 }
 
+/// Box scans for the Inspect view. Saved ones are returned unless `refresh` asks to look again.
+#[tauri::command]
+async fn case_art(app: AppHandle, st: St<'_>, title: String, refresh: Option<bool>) -> Res<Value> {
+    let saved = st.db().game(&title).and_then(|g| g.get("caseArt").cloned()).filter(|c| c.is_object());
+    match saved {
+        Some(c) if !refresh.unwrap_or(false) => Ok(c),
+        _ => boxart::fetch(&st, &app, &title).await,
+    }
+}
+
+#[tauri::command]
+async fn manual_search(st: St<'_>, title: String, query: Option<String>) -> Res<Vec<Value>> {
+    manuals::search(&st, &title, query.as_deref()).await
+}
+
+#[tauri::command]
+async fn manual_get(app: AppHandle, st: St<'_>, title: String, id: String, label: Option<String>) -> Res<Value> {
+    manuals::download(&st, &app, &title, &id, label.as_deref().unwrap_or(&id)).await
+}
+
+#[tauri::command]
+async fn manual_clear(st: St<'_>, title: String) -> Res<()> {
+    manuals::clear(&st, &title);
+    Ok(())
+}
+
 /// Opens only the sites the app links to.
 #[tauri::command]
 async fn open_external(url: String) -> Res<bool> {
-    const ALLOWED: [&str; 9] = ["dev.twitch.tv", "www.igdb.com", "igdb.com", "api-docs.igdb.com", "www.steamgriddb.com", "steamgriddb.com", "wiki.dolphin-emu.org", "wiki.cemu.info", "lichii.zortos.me"];
+    const ALLOWED: [&str; 12] = ["dev.twitch.tv", "www.igdb.com", "igdb.com", "api-docs.igdb.com", "www.steamgriddb.com", "steamgriddb.com", "wiki.dolphin-emu.org", "wiki.cemu.info", "lichii.zortos.me", "archive.org", "gamesdb.launchbox-app.com", "www.gametdb.com"];
     let Ok(u) = url::Url::parse(&url) else { return Ok(false) };
     if u.scheme() != "https" || !u.host_str().is_some_and(|h| ALLOWED.contains(&h)) {
         return Ok(false);
@@ -447,6 +477,7 @@ fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
         igdb_busy: AtomicBool::new(false),
         sgdb_last: tokio::sync::Mutex::new(None),
         azahar: tokio::sync::Mutex::new(None),
+        lb_index: tokio::sync::Mutex::new(None),
     }));
     WebviewWindowBuilder::new(app, "main", WebviewUrl::App("index.html".into()))
         .title("Arcade Library")
@@ -481,6 +512,10 @@ fn main() {
             sgdb_pick,
             igdb_candidates,
             igdb_apply,
+            case_art,
+            manual_search,
+            manual_get,
+            manual_clear,
             open_external
         ])
         .build(tauri::generate_context!())

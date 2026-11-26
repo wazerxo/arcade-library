@@ -69,6 +69,16 @@ Arcade can fetch covers, banners, screenshots and descriptions from [IGDB](https
 
 Wide banners for the game page come from [SteamGridDB](https://www.steamgriddb.com) with your own free API key (also entered in Settings). Use **Change banner** on a game page to pick another one; games without a banner show a blurred cover.
 
+## Inspect
+
+**Inspect** on a game page (or clicking its cover, or pressing **I**) shows the game's case in 3D: drag to turn it, scroll to zoom, **F** to turn it over, **O** to open it, **D** to take out the disc or cartridge (**S** stops a disc spinning), and **M** to read the manual. No account or key is needed.
+
+- Box scans (front, back, spine, disc or cartridge) come from [GameTDB](https://www.gametdb.com) for GameCube and Wii, picked by the disc ID in the game file, and from the [LaunchBox Games Database](https://gamesdb.launchbox-app.com) for everything else. The first lookup downloads LaunchBox's game list once (about 110 MB, refreshed every 60 days) and keeps a small index of it. Scans from your copy's region are preferred.
+- Manuals come from the [Internet Archive](https://archive.org). Press **M**, pick an upload, and its pages download in the background while you read. Most Switch games came without a paper manual.
+- Games without scans get a case drawn from their cover, screenshots and description.
+
+Box scans and manual downloads are in the Rust version only; the Electron version shows the drawn case.
+
 ## How it runs
 
 Each game page shows how well the game runs, from the emulator projects' public compatibility data: Azahar's compatibility list for 3DS, the Dolphin wiki for GameCube and Wii (rating, known problems, latest test report) and the Cemu wiki for Wii U, and [Lichii's community reports](https://lichii.zortos.me) for Switch 2. Results are saved and rechecked weekly. Eden has no public compatibility list, so Switch games only show your own rating.

@@ -29,12 +29,22 @@
       sgdbSetKey: key => invoke('sgdb_set_key', { key }),
       sgdbChoices: title => invoke('sgdb_choices', { title }),
       sgdbPick: (title, heroId) => invoke('sgdb_pick', { title, heroId }),
-      compatibility: (title, refresh) => invoke('compatibility', { title, refresh: !!refresh })
+      compatibility: (title, refresh) => invoke('compatibility', { title, refresh: !!refresh }),
+      caseArt: (title, refresh) => invoke('case_art', { title, refresh: !!refresh }),
+      onCaseProgress: on('arcade:case-progress'),
+      manualSearch: (title, query) => invoke('manual_search', { title, query: query || null }),
+      manualGet: (title, id, label) => invoke('manual_get', { title, id, label }),
+      manualClear: title => invoke('manual_clear', { title }),
+      onManualProgress: on('arcade:manual-progress')
     };
     // No browser menu (Back, Reload, Inspect…) on right-click, except in text fields for copy and paste.
     document.addEventListener('contextmenu', e => { if (!e.target.closest?.('input, textarea')) e.preventDefault(); });
   }
-  const script = document.createElement('script');
-  script.src = 'app.js';
-  document.body.appendChild(script);
+  // app.js first, then inspect.js, which builds on it.
+  for (const src of ['app.js', 'inspect.js']) {
+    const script = document.createElement('script');
+    script.src = src;
+    script.async = false;
+    document.body.appendChild(script);
+  }
 })();

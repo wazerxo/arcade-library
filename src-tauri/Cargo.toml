@@ -22,6 +22,9 @@ url = "2"
 percent-encoding = "2"
 base64 = "0.22"
 aes-gcm = "0.10"
+serde = { version = "1", features = ["derive"] }
+zip = { version = "2", default-features = false, features = ["deflate"] }
+quick-xml = "0.37"
 windows-sys = { version = "0.59", features = ["Win32_Foundation", "Win32_Security_Cryptography"] }
 
 [profile.release]
