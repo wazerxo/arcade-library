@@ -301,8 +301,21 @@ dialog::backdrop { background: #050708c9; backdrop-filter: blur(4px); }
 .shots button { padding: 0; border: 0; border-radius: 3px; overflow: hidden; aspect-ratio: 16 / 9; background: var(--panel2); }
 .shots img { width: 100%; height: 100%; object-fit: cover; transition: transform .16s, filter .16s; }
 .shots button:hover img { transform: scale(1.04); filter: brightness(1.12); }
-.shot-dialog { width: min(1200px, calc(100% - 40px)); padding: 0; border: 0; background: #000; }
-.shot-dialog img { display: block; width: 100%; height: auto; cursor: zoom-out; }
+.shot-dialog { width: min(1200px, calc(100% - 40px)); padding: 0; border: 0; background: transparent; overflow: visible; }
+.shot-dialog:focus { outline: none; }
+.shot-frame { position: relative; background: #000; box-shadow: 0 20px 60px #000c; }
+.shot-frame img { display: block; width: 100%; height: auto; max-height: calc(100vh - 170px); object-fit: contain; cursor: zoom-out; }
+.shot-arrow { position: absolute; top: 50%; width: 46px; height: 64px; translate: 0 -50%; border: 0; border-radius: 4px; background: rgba(0, 0, 0, .55); color: #fff; font-size: 34px; line-height: 1; opacity: .75; transition: opacity .15s, background .15s; }
+.shot-arrow:hover { opacity: 1; background: rgba(0, 0, 0, .8); }
+.shot-dialog button:focus:not(:focus-visible) { outline: none; }
+.shot-arrow.prev { left: 12px; }
+.shot-arrow.next { right: 12px; }
+.shot-count { position: absolute; right: 12px; bottom: 10px; padding: 3px 8px; border-radius: 3px; background: rgba(0, 0, 0, .6); color: var(--text); font-size: 11px; font-weight: 700; }
+.shot-strip { display: flex; justify-content: center; gap: 6px; margin-top: 10px; overflow-x: auto; }
+.shot-strip button { flex: none; width: 96px; height: 54px; padding: 0; border: 2px solid transparent; border-radius: 3px; background: #000; opacity: .55; overflow: hidden; }
+.shot-strip button.on, .shot-strip button:hover { opacity: 1; }
+.shot-strip button.on { border-color: var(--accent); }
+.shot-strip img { width: 100%; height: 100%; object-fit: cover; }
 .match-dialog { width: min(560px, calc(100% - 30px)); }
 .match-search { display: flex; gap: 8px; }
 .match-search input { flex: 1; min-width: 0; padding: 10px; border: 1px solid var(--line2); border-radius: 3px; background: var(--panel2); color: var(--text); font-size: 12px; outline: none; }

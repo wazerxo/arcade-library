@@ -211,8 +211,17 @@ async function searchMatches(){const results=$('#match-results');results.innerHT
  results.innerHTML=list.length?list.map(c=>`<button type="button" data-igdb-id="${c.id}">${c.thumb?`<img src="${esc(c.thumb)}" alt="">`:'<span class="no-thumb"></span>'}<div><strong>${esc(c.name)}</strong><span>${[c.year,c.onPlatform?'Same console':'Other console'].filter(Boolean).join(' · ')}</span></div></button>`).join(''):'<p>Nothing found. Try a shorter or different name.</p>'}
  catch(error){results.innerHTML=`<p>${esc(String(error.message||error).replace(/^Error invoking remote method '[^']+': (Error: )?/,''))}</p>`}}
 document.addEventListener('click',e=>{if(e.target.closest('[data-fix-match]')){const g=games.find(x=>x.title===currentGame);if(!g)return;matchDialog.dataset.title=g.title;$('#match-query').value=g.info?.name||g.title;$('#match-results').innerHTML='';matchDialog.showModal();searchMatches()}
- const shot=e.target.closest('[data-shot]');if(shot){$('#shot-image').src=shot.dataset.shot;$('#shot-dialog').showModal()}});
-$('#shot-dialog').addEventListener('click',()=>$('#shot-dialog').close());
+ const shot=e.target.closest('[data-shot]');if(shot){const list=(games.find(g=>g.title===currentGame)?.screenshots)||[shot.dataset.shot];showShot(list,Math.max(0,list.indexOf(shot.dataset.shot)));$('#shot-dialog').showModal()}});
+// Screenshot viewer: arrows (or ← → and the mouse wheel) go through the game's screenshots, the strip below jumps to one,
+// and a click anywhere else or Esc closes it.
+let shotList=[],shotIndex=0;
+function showShot(list,i){shotList=list;shotIndex=(i+list.length)%list.length;$('#shot-image').src=list[shotIndex];$('#shot-count').textContent=`${shotIndex+1} / ${list.length}`;
+ const many=list.length>1;$('#shot-prev').classList.toggle('hidden',!many);$('#shot-next').classList.toggle('hidden',!many);$('#shot-count').classList.toggle('hidden',!many);
+ $('#shot-strip').innerHTML=many?list.map((s,n)=>`<button type="button" class="${n===shotIndex?'on':''}" data-shot-go="${n}"><img src="${esc(s)}" alt=""></button>`).join(''):'';
+ $('#shot-strip').querySelector('.on')?.scrollIntoView({block:'nearest',inline:'center'})}
+$('#shot-dialog').addEventListener('click',e=>{const go=e.target.closest('[data-shot-go]');if(go){showShot(shotList,Number(go.dataset.shotGo));return}if(e.target.closest('#shot-prev')){showShot(shotList,shotIndex-1);return}if(e.target.closest('#shot-next')){showShot(shotList,shotIndex+1);return}$('#shot-dialog').close()});
+$('#shot-dialog').addEventListener('keydown',e=>{if(e.key==='ArrowRight'||e.key==='ArrowLeft'){e.preventDefault();showShot(shotList,shotIndex+(e.key==='ArrowRight'?1:-1))}});
+$('#shot-dialog').addEventListener('wheel',e=>{if(shotList.length<2)return;e.preventDefault();showShot(shotList,shotIndex+(e.deltaY>0?1:-1))},{passive:false});
 $('#close-match').onclick=()=>matchDialog.close();
 // Choosing a banner by hand.
 const bannerDialog=$('#banner-dialog');
