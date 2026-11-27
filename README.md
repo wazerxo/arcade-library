@@ -69,6 +69,10 @@ Arcade can fetch covers, banners, screenshots and descriptions from [IGDB](https
 
 Wide banners for the game page come from [SteamGridDB](https://www.steamgriddb.com) with your own free API key (also entered in Settings). Use **Change banner** on a game page to pick another one; games without a banner show a blurred cover.
 
+## Launch screen
+
+Pressing Play shows a short launch screen in the console's colours, with the game's box, "Booting GameCube · Starting in Dolphin" and a progress bar, then fades to black as the emulator's window opens. Click it or press **Esc** to skip it; the game still starts.
+
 ## Inspect
 
 **Inspect** on a game page (or clicking its cover, or pressing **I**) shows the game's case in 3D: drag to turn it, scroll to zoom, **F** to turn it over, **O** to open it, **D** to take out the disc or cartridge (**S** stops a disc spinning), and **M** to read the manual. No account or key is needed.

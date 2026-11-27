@@ -1,0 +1,104 @@
+// The launch screen: pressing Play fills the window with the console's colours, the game's box, "Booting
+// GameCube · Starting in Dolphin" and a progress bar while the emulator starts, then fades to black as its
+// window opens. Click or press Esc to skip it; the game still starts.
+(() => {
+  const LOOKS = {
+    'GameCube': { name: 'GameCube', theme: 'gamecube', emblem: '<div class="boot-cube"><i></i><i></i><i></i><i></i><i></i><i></i></div>' },
+    'Wii': { name: 'Wii', theme: 'wii', emblem: '<div class="boot-remote"><i></i><b></b></div>' },
+    'Wii U': { name: 'Wii U', theme: 'wiiu', emblem: '<div class="boot-pad"><i></i></div>' },
+    'Switch': { name: 'Switch', theme: 'switch', emblem: '<div class="boot-joycons"><i></i><b></b><i></i></div>' },
+    'Switch 2': { name: 'Switch 2', theme: 'switch2', emblem: '<div class="boot-joycons"><i></i><b></b><i></i></div>' },
+    '3DS': { name: '3DS', theme: 'n3ds', emblem: '<div class="boot-3ds"><i></i><b></b></div>' },
+    'RetroArch': { name: 'RetroArch', theme: 'retro', emblem: '<div class="boot-disc"></div>' },
+    'Other': { name: 'Game', theme: 'retro', emblem: '<div class="boot-disc"></div>' }
+  };
+  const SHOW_MS = 4200;   // how long the screen stays before fading to black
+  const LAUNCH_AT = 900;  // when the emulator is started, so the screen is seen before its window opens
+
+  const el = document.createElement('div');
+  el.id = 'boot';
+  el.className = 'boot hidden';
+  el.innerHTML = `<div class="boot-box" id="boot-box"></div>
+    <div class="boot-text"><span class="boot-eyebrow" id="boot-eyebrow"></span><h1 id="boot-console"></h1><h2 id="boot-title"></h2><p id="boot-status"></p><div class="boot-bar"><i id="boot-bar"></i></div></div>
+    <div class="boot-emblem" id="boot-emblem"></div><div class="boot-black"></div>`;
+  document.body.appendChild(el);
+  const $b = id => document.getElementById(id);
+  let timers = [], running = null;
+
+  function looksFor(g) {
+    let p = g.platform;
+    if (p === 'GameCube / Wii') p = /^[GD]/.test(gameDetails[g.title]?.titleId || '') ? 'GameCube' : 'Wii';
+    return LOOKS[p] || LOOKS.Other;
+  }
+  // The box: the front scan, the front third of a full printed sleeve, or the cover.
+  function boxHTML(g) {
+    const art = g.caseArt || {};
+    if (art.front) return `<img src="${esc(art.front)}" alt="">`;
+    if (art.full) return `<div class="boot-sleeve" style="background-image:url('${esc(art.full)}')"></div>`;
+    return g.cover ? `<img src="${esc(g.cover)}" alt="">` : `<div class="boot-nocover">${esc(g.info?.name || g.title)}</div>`;
+  }
+  const later = (ms, fn) => timers.push(setTimeout(fn, ms));
+  function stop() {
+    timers.forEach(clearTimeout);
+    timers = [];
+    el.classList.remove('shown', 'black');
+    later(450, () => el.classList.add('hidden'));
+    running = null;
+  }
+
+  async function boot(title, emulator) {
+    const g = games.find(x => x.title === title);
+    if (!window.arcade || !g) return realLaunch(title, emulator);
+    if (running) return;
+    const look = looksFor(g);
+    timers.forEach(clearTimeout);
+    timers = [];
+    el.className = `boot theme-${look.theme}`;
+    $b('boot-box').innerHTML = boxHTML(g);
+    $b('boot-emblem').innerHTML = look.emblem;
+    $b('boot-eyebrow').textContent = `BOOTING ${look.name.toUpperCase()}`;
+    $b('boot-console').textContent = look.name;
+    $b('boot-title').textContent = g.info?.name || title;
+    // The emulator's own name ("Azahar"), from the game's details; the launch itself only answers with the console.
+    let emu = emulator || gameDetails[title]?.emulator;
+    $b('boot-status').textContent = emu ? `Starting in ${emu}` : 'Starting…';
+    $b('boot-status').classList.remove('error');
+    $b('boot-bar').style.transition = 'none';
+    $b('boot-bar').style.width = '0%';
+    running = title;
+    requestAnimationFrame(() => requestAnimationFrame(() => {
+      el.classList.add('shown');
+      $b('boot-bar').style.transition = `width ${SHOW_MS - 300}ms cubic-bezier(.3,.6,.4,1)`;
+      $b('boot-bar').style.width = '100%';
+    }));
+    if (!emu) window.arcade.gameDetails?.(title).then(d => { if (!d?.emulator) return; emu = d.emulator; if (running === title) $b('boot-status').textContent = `Starting in ${emu}`; }).catch(() => {});
+    const started = Date.now();
+    await new Promise(r => later(LAUNCH_AT, r));
+    if (running !== title) return realLaunch(title, emulator); // skipped before the launch: still start the game
+    try {
+      const result = await window.arcade.launch(title, emulator ?? null);
+      const name = emu || result.emulator;
+      $('#scan-status').textContent = `Launched with ${name}. Playtime will be saved when the emulator closes.`;
+      if (running !== title) return;
+      $b('boot-status').textContent = `Starting in ${name}`;
+      later(Math.max(0, SHOW_MS - (Date.now() - started)), () => {
+        el.classList.add('black');
+        later(1400, stop);
+      });
+    } catch (error) {
+      if (running !== title) { alert(error.message || String(error)); return; }
+      timers.forEach(clearTimeout);
+      timers = [];
+      $b('boot-bar').style.transition = 'none';
+      $b('boot-status').textContent = `${error.message || error} · Click to close`;
+      $b('boot-status').classList.add('error');
+      running = 'error';
+    }
+  }
+
+  // Arcade's launches all go through launchWithEmulator (Play buttons, the right-click menu, Switch 2's emulator choice).
+  const realLaunch = launchWithEmulator;
+  launchWithEmulator = boot;
+  el.addEventListener('click', stop);
+  document.addEventListener('keydown', e => { if (e.key === 'Escape' && !el.classList.contains('hidden')) { e.stopImmediatePropagation(); stop(); } }, true);
+})();
