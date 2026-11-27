@@ -124,11 +124,12 @@
   </dialog>
   <dialog id="collection-dialog">
     <form id="collection-form">
-      <div class="dialog-top"><div><span class="eyebrow">MAKE IT YOURS</span><h2>New collection</h2></div><button type="button" class="icon-button" id="close-collection">✕</button></div>
-      <label>COLLECTION NAME<input name="name" required placeholder="e.g. Zelda games"></label>
-      <p class="collection-help">Choose the games to include. You can change this later.</p>
+      <div class="dialog-top"><div><span class="eyebrow" id="collection-eyebrow">MAKE IT YOURS</span><h2 id="collection-heading">New collection</h2></div><button type="button" class="icon-button" id="close-collection">✕</button></div>
+      <label id="collection-name-field">COLLECTION NAME<input name="name" required placeholder="e.g. Zelda games"></label>
+      <p class="collection-help" id="collection-help">Choose the games to include. You can change this later.</p>
+      <input id="collection-filter" class="collection-filter" placeholder="Find a game…" autocomplete="off" spellcheck="false" aria-label="Find a game">
       <div id="collection-games" class="collection-games"></div>
-      <div class="dialog-actions"><button type="button" class="quiet" id="cancel-collection">CANCEL</button><button class="primary">CREATE COLLECTION</button></div>
+      <div class="dialog-actions"><button type="button" class="quiet" id="cancel-collection">CANCEL</button><button class="primary" id="collection-submit">CREATE COLLECTION</button></div>
     </form>
   </dialog>
   <dialog id="banner-dialog" class="banner-dialog">
