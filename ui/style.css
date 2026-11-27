@@ -18,7 +18,7 @@
   --button: #dcdedf;
   --button-text: #111111;
   --topbar: 54px;
-  --sidebar: 224px;
+  --sidebar: 252px;
 }
 
 /* ---------- Base ---------- */
@@ -68,27 +68,24 @@ input:focus, select:focus { border-color: var(--accent) !important; }
 .side-tools button { width: 30px; flex: none; background: var(--panel2); border: 0; border-radius: 3px; font-size: 17px; color: var(--text); }
 .side-tools button:hover { background: var(--hover); }
 
-.side-heading { display: flex; align-items: center; gap: 5px; margin-top: 4px; padding: 4px; font-size: 11px; font-weight: 700; letter-spacing: .6px; color: var(--text2); }
-.collapsible-heading { cursor: pointer; user-select: none; }
-.collapsible-heading:hover { color: var(--bright); }
-.collapsible-heading > span:first-child { width: 10px; text-align: center; color: var(--muted); font-size: 14px; }
-.collapsible-heading button, .collapsible-heading .context-hint { margin-left: auto; }
-.heading-count { color: var(--faint); font-weight: 500; }
-.side-heading button { border: 0; background: none; color: var(--faint); font-size: 10px; font-weight: 700; }
-.side-heading button:hover { color: var(--bright); }
-.context-hint { color: var(--faint); font-size: 8px; letter-spacing: .5px; }
-
-.favorite-list, .console-list { list-style: none; padding: 0; margin: 0 0 6px; }
-.favorite-list li button, .console-list li button { width: 100%; display: flex; align-items: center; gap: 8px; border: 0; border-radius: 2px; background: transparent; text-align: left; padding: 3px 6px 3px 12px; min-height: 22px; color: var(--text2); font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.favorite-list li button:hover, .console-list li button:hover, .console-list li button.selected { background: var(--hover); color: var(--bright); }
-.fav-icon, .tree-game-icon { width: 16px; height: 16px; flex: none; display: grid; place-items: center; overflow: hidden; border-radius: 2px; background: var(--panel2); color: var(--muted); font-size: 9px; }
-.fav-icon img, .tree-game-icon img { width: 100%; height: 100%; object-fit: cover; }
-.side-count { margin-left: auto; color: var(--faint); font-size: 10px; }
-.tree-group { margin: 0; }
-.tree-row { display: flex; align-items: center; }
-.console-list .tree-row .tree-toggle { width: 20px; flex: none; justify-content: center; padding: 3px 0; color: var(--muted); font-size: 13px; }
-.console-list .tree-row .tree-label { flex: 1; min-width: 0; padding-left: 5px; }
-.tree-children { list-style: none; margin: 0; padding: 0 0 3px 18px; }
+/* Sidebar sections, Steam style: "− 3DS (21)" over a list of games with small icons */
+.side-heading { display: flex; align-items: center; gap: 6px; margin-top: 8px; padding: 5px 6px; border-radius: 2px; font-size: 11px; font-weight: 700; letter-spacing: .9px; text-transform: uppercase; color: #9aa3ad; cursor: pointer; }
+.side-heading:hover { color: var(--bright); }
+.side-dash { width: 9px; flex: none; text-align: center; color: var(--muted); font-weight: 600; }
+.heading-count { color: var(--faint); font-weight: 600; letter-spacing: .3px; }
+.side-filter { margin-left: auto; padding: 2px 5px; border: 0; border-radius: 2px; background: none; color: var(--faint); font-size: 9px; font-weight: 800; letter-spacing: .8px; opacity: 0; transition: opacity .12s; }
+.side-heading:hover .side-filter, .side-filter.on, #favorite-sort { opacity: 1; }
+.side-filter:hover { background: var(--hover); color: var(--bright); }
+.side-filter.on { color: var(--accent); }
+.side-games { list-style: none; margin: 0 0 2px; padding: 0; }
+.side-game { width: 100%; height: 32px; display: flex; align-items: center; gap: 10px; padding: 0 8px 0 12px; border: 0; border-radius: 2px; background: transparent; color: var(--bright); font-size: 12.5px; font-weight: 500; text-align: left; }
+.side-game:hover { background: var(--hover); color: var(--bright); }
+.side-game.current { background: #263140; color: var(--bright); }
+.side-icon { width: 24px; height: 24px; flex: none; display: grid; place-items: center; overflow: hidden; border-radius: 3px; background: var(--panel2); color: var(--muted); font-size: 9px; font-weight: 700; }
+.side-icon img { width: 100%; height: 100%; object-fit: cover; object-position: center 30%; }
+.side-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.side-hint { margin: 6px 0 4px; padding: 0 13px; list-style: none; color: var(--faint); font-size: 11px; }
+.side-hint.hidden { display: none; }
 
 .sidebar-foot { position: sticky; bottom: 0; margin: auto -6px 0; padding: 10px 14px; background: var(--chrome); border-top: 1px solid var(--line); font-size: 9px; font-weight: 700; letter-spacing: 1px; color: var(--faint); }
 .sidebar-foot b { float: right; color: var(--text2); }
@@ -214,6 +211,8 @@ dialog::backdrop { background: #050708c9; backdrop-filter: blur(4px); }
 .context-menu { position: fixed; z-index: 20; width: 220px; padding: 5px; background: var(--panel2); border: 1px solid var(--line2); border-radius: 3px; box-shadow: 0 8px 28px #000b; }
 .context-menu button { display: block; width: 100%; padding: 8px 10px; text-align: left; background: transparent; border: 0; color: var(--text2); font-size: 11px; }
 .context-menu button:hover { background: var(--hover); color: var(--bright); }
+.context-menu button.danger-item { color: #ff8080; }
+.context-menu button.danger-item:hover { background: #3a2224; color: #ffb0b0; }
 .context-title { padding: 8px 10px 10px; border-bottom: 1px solid var(--line2); color: var(--text); font-size: 11px; font-weight: 700; }
 .context-subtitle { padding: 10px 10px 5px; color: var(--faint); font-size: 8px; font-weight: 700; letter-spacing: 1px; }
 .context-menu .new-collection-item { margin-top: 4px; padding-top: 11px; border-top: 1px solid var(--line2); color: var(--bright); }
@@ -233,9 +232,7 @@ dialog::backdrop { background: #050708c9; backdrop-filter: blur(4px); }
   .profile { display: none; }
   .layout { display: block; }
   .sidebar { position: static; height: auto; padding: 8px 10px; border-right: 0; border-bottom: 1px solid var(--line); }
-  .favorite-list, .console-list, .side-heading, .sidebar-foot { display: none; }
-  .collection-heading { display: flex; }
-  .collection-heading + .console-list { display: block; max-height: 120px; overflow: auto; }
+  .side-games, .side-groups, .side-heading, .side-hint, .sidebar-foot { display: none; }
   .side-tools { margin: 0; }
   .shelf-head { flex-wrap: wrap; }
   .shelf-head::after { display: none; }
