@@ -429,7 +429,7 @@ async fn manual_clear(st: St<'_>, title: String) -> Res<()> {
 /// Opens only the sites the app links to.
 #[tauri::command]
 async fn open_external(url: String) -> Res<bool> {
-    const ALLOWED: [&str; 12] = ["dev.twitch.tv", "www.igdb.com", "igdb.com", "api-docs.igdb.com", "www.steamgriddb.com", "steamgriddb.com", "wiki.dolphin-emu.org", "wiki.cemu.info", "lichii.zortos.me", "archive.org", "gamesdb.launchbox-app.com", "www.gametdb.com"];
+    const ALLOWED: [&str; 14] = ["rpcs3.net", "forums.rpcs3.net", "dev.twitch.tv", "www.igdb.com", "igdb.com", "api-docs.igdb.com", "www.steamgriddb.com", "steamgriddb.com", "wiki.dolphin-emu.org", "wiki.cemu.info", "lichii.zortos.me", "archive.org", "gamesdb.launchbox-app.com", "www.gametdb.com"];
     let Ok(u) = url::Url::parse(&url) else { return Ok(false) };
     if u.scheme() != "https" || !u.host_str().is_some_and(|h| ALLOWED.contains(&h)) {
         return Ok(false);

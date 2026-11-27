@@ -9,6 +9,10 @@
     'Switch': { name: 'Switch', theme: 'switch', emblem: '<div class="boot-joycons"><i></i><b></b><i></i></div>' },
     'Switch 2': { name: 'Switch 2', theme: 'switch2', emblem: '<div class="boot-joycons"><i></i><b></b><i></i></div>' },
     '3DS': { name: '3DS', theme: 'n3ds', emblem: '<div class="boot-3ds"><i></i><b></b></div>' },
+    'PS2': { name: 'PlayStation 2', theme: 'ps2', emblem: '<div class="boot-ps2"><i></i><b></b></div>' },
+    'PS3': { name: 'PlayStation 3', theme: 'ps3', emblem: '<div class="boot-ps3"><i></i></div>' },
+    'Xbox': { name: 'Xbox', theme: 'xbox', emblem: '<div class="boot-xbox"><i></i></div>' },
+    'Xbox 360': { name: 'Xbox 360', theme: 'xbox360', emblem: '<div class="boot-x360"><i></i><b></b></div>' },
     'RetroArch': { name: 'RetroArch', theme: 'retro', emblem: '<div class="boot-disc"></div>' },
     'Other': { name: 'Game', theme: 'retro', emblem: '<div class="boot-disc"></div>' }
   };
@@ -58,6 +62,7 @@
     $b('boot-emblem').innerHTML = look.emblem;
     $b('boot-eyebrow').textContent = `BOOTING ${look.name.toUpperCase()}`;
     $b('boot-console').textContent = look.name;
+    $b('boot-console').classList.toggle('long', look.name.length > 9); // "PlayStation 2" needs a smaller size to fit
     $b('boot-title').textContent = g.info?.name || title;
     // The emulator's own name ("Azahar"), from the game's details; the launch itself only answers with the console.
     let emu = emulator || gameDetails[title]?.emulator;

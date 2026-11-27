@@ -118,6 +118,41 @@ async fn for_azahar(st: &AppState, title_id: Option<&str>, name: &str) -> Result
     Ok(json!({ "source": "Azahar", "label": label, "level": level, "problems": [], "listedAs": entry["title"] }))
 }
 
+/// RPCS3's compatibility list (rpcs3.net), by PS3 title ID ("BLUS30443") or, without one, by name.
+async fn for_rpcs3(st: &AppState, title_id: Option<&str>, name: &str) -> Result<Value, String> {
+    let id = title_id.unwrap_or("").to_uppercase();
+    let query = if id.is_empty() { name } else { &id };
+    let data = get_json(st, &format!("https://rpcs3.net/compatibility?api=v1&g={}", enc(query))).await?;
+    let results = data["results"].as_object().cloned().unwrap_or_default();
+    // The exact release first, else the entry whose title is closest to the game's name.
+    let entry = results.get(&id).cloned().or_else(|| {
+        results
+            .values()
+            .map(|e| (similarity(name, e["title"].as_str().unwrap_or("")), e))
+            .filter(|(s, _)| *s >= 0.85)
+            .max_by(|a, b| a.0.total_cmp(&b.0))
+            .map(|(_, e)| e.clone())
+    });
+    let Some(entry) = entry else {
+        return Ok(json!({ "source": "RPCS3", "label": "Not in the list", "level": "unknown", "problems": [], "url": "https://rpcs3.net/compatibility" }));
+    };
+    let (label, level) = match entry["status"].as_str().unwrap_or("") {
+        "Playable" => ("Playable", "great"),
+        "Ingame" => ("In-game", "okay"),
+        "Intro" => ("Intro only", "bad"),
+        "Loadable" => ("Loads only", "bad"),
+        "Nothing" => ("Won't boot", "broken"),
+        _ => ("Not tested yet", "unknown"),
+    };
+    let tested = entry["date"].as_str().map(|d| format!("Last tested {d}"));
+    let thread = as_int(&entry["thread"]).filter(|t| *t > 0);
+    Ok(json!({
+        "source": "RPCS3", "label": label, "level": level, "problems": [], "listedAs": entry["title"],
+        "summary": tested,
+        "url": thread.map(|t| format!("https://forums.rpcs3.net/thread-{t}.html")).unwrap_or_else(|| format!("https://rpcs3.net/compatibility?g={}", enc(query))),
+    }))
+}
+
 struct WikiPage {
     title: String,
     wikitext: String,
@@ -273,6 +308,7 @@ pub async fn lookup(st: &AppState, platform: &str, game_id: Option<&str>, name: 
         "3DS" if game_id.is_some() || !name.is_empty() => Some(for_azahar(st, game_id, name).await?),
         "GameCube" | "Wii" if game_id.is_some() => Some(for_dolphin(st, game_id.unwrap()).await?),
         "Wii U" if !name.is_empty() => Some(for_cemu(st, name).await?),
+        "PS3" if game_id.is_some() || !name.is_empty() => Some(for_rpcs3(st, game_id, name).await?),
         _ => None,
     })
 }

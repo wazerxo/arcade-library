@@ -21,8 +21,14 @@ re!(SKIP_DIR, r"(?i)^(updates? and dlcs?|updates?|dlcs?)$");
 re!(SKIP_TITLE, r"(?i)^(sxs-|update|dlc)");
 
 fn clean_title(file: &Path) -> String {
-    let stem = file.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
-    let t = BRACKETS.replace_all(&stem, "");
+    clean_name(&file.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default())
+}
+/// A game folder's title: its whole name ("Super Mario Bros. Wonder" has no extension to drop).
+fn clean_dir(dir: &Path) -> String {
+    clean_name(&dir.file_name().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default())
+}
+fn clean_name(stem: &str) -> String {
+    let t = BRACKETS.replace_all(stem, "");
     let t = PARENS.replace_all(&t, "");
     let t = MARKS.replace_all(&t, "");
     let t = EXTRA.replace_all(&t, "");
@@ -37,9 +43,47 @@ fn supported(platform: &str, ext: &str) -> bool {
         "Switch" => &[".xci", ".nsp"],
         "Switch 2" => &[".nup"],
         "Wii U" => &[".wud", ".wux"],
+        // .cue rather than .bin, so a cue/bin pair is one game
+        "PS2" => &[".iso", ".chd", ".cso", ".zso", ".cue"],
+        "PS3" => &[".iso"],
+        "Xbox" => &[".iso", ".xiso"],
+        "Xbox 360" => &[".iso", ".zar", ".xex"],
         _ => &[],
     };
     list.contains(&ext)
+}
+
+/// A PS3 disc folder (the game's folder with PS3_GAME\USRDIR\EBOOT.BIN, or an installed game's folder with
+/// USRDIR\EBOOT.BIN): its EBOOT.BIN, which RPCS3 boots.
+fn ps3_eboot(dir: &Path) -> Option<PathBuf> {
+    [dir.join("PS3_GAME").join("USRDIR").join("EBOOT.BIN"), dir.join("USRDIR").join("EBOOT.BIN")].into_iter().find(|p| p.is_file())
+}
+
+/// The title and title ID in a PS3 game's PARAM.SFO (a small key/value table).
+pub fn param_sfo(dir: &Path) -> Option<(String, String)> {
+    let file = [dir.join("PS3_GAME").join("PARAM.SFO"), dir.join("PARAM.SFO")].into_iter().find(|p| p.is_file())?;
+    let b = fs::read(file).ok()?;
+    let u32_at = |o: usize| b.get(o..o + 4).map(|x| u32::from_le_bytes(x.try_into().unwrap()) as usize);
+    let u16_at = |o: usize| b.get(o..o + 2).map(|x| u16::from_le_bytes(x.try_into().unwrap()) as usize);
+    if b.get(..4) != Some(b"\0PSF") {
+        return None;
+    }
+    let (keys, data, count) = (u32_at(0x08)?, u32_at(0x0C)?, u32_at(0x10)?);
+    let (mut title, mut id) = (String::new(), String::new());
+    for i in 0..count.min(64) {
+        let e = 0x14 + i * 16;
+        let (key_off, len, data_off) = (u16_at(e)?, u32_at(e + 4)?, u32_at(e + 12)?);
+        let key_start = keys + key_off;
+        let key_end = b[key_start..].iter().position(|&c| c == 0).map(|n| key_start + n)?;
+        let value = b.get(data + data_off..data + data_off + len)?;
+        let text = String::from_utf8_lossy(value).trim_end_matches('\0').trim().to_string();
+        match &b[key_start..key_end] {
+            b"TITLE" => title = text,
+            b"TITLE_ID" => id = text,
+            _ => {}
+        }
+    }
+    (!title.is_empty()).then_some((title, id))
 }
 
 fn sorted_entries(dir: &Path) -> Vec<fs::DirEntry> {
@@ -80,7 +124,18 @@ fn new_game(title: String, platform: &str, path: &Path) -> Game {
 
 pub fn scan_roms(st: &AppState, db: &mut Db) -> Vec<Game> {
     let root = PathBuf::from(db.rom_root());
-    let folders = [("3DS", "3DS"), ("GameCube", "gamecube"), ("Wii", "wii"), ("Switch", "switch"), ("Switch 2", "switch 2"), ("Wii U", "wiiu")];
+    let folders = [
+        ("3DS", "3DS"),
+        ("GameCube", "gamecube"),
+        ("Wii", "wii"),
+        ("Switch", "switch"),
+        ("Switch 2", "switch 2"),
+        ("Wii U", "wiiu"),
+        ("PS2", "ps2"),
+        ("PS3", "ps3"),
+        ("Xbox", "xbox"),
+        ("Xbox 360", "xbox 360"),
+    ];
     let mut found: Vec<Game> = Vec::new();
     for (platform, folder) in folders {
         let base = root.join(folder);
@@ -101,8 +156,40 @@ pub fn scan_roms(st: &AppState, db: &mut Db) -> Vec<Game> {
             }
             continue;
         }
+        if platform == "PS3" {
+            // Disc folders: the title from the game's own PARAM.SFO.
+            for dir in sorted_entries(&base).into_iter().filter(|e| e.path().is_dir()) {
+                let game_dir = dir.path();
+                if ps3_eboot(&game_dir).is_some() {
+                    let title = param_sfo(&game_dir).map(|(t, _)| t).unwrap_or_else(|| clean_dir(&game_dir));
+                    found.push(new_game(title, platform, &game_dir));
+                }
+            }
+        }
         walk(&base, &mut |file| {
-            if !supported(platform, &ext_of(file)) {
+            let ext = ext_of(file);
+            // Xbox 360 games in folders: default.xex (named after its folder), or a "Games on Demand" package,
+            // the extension-less file in <game>\<title ID>\00007000\.
+            let parent = file.parent().and_then(|p| p.file_name()).map(|n| n.to_string_lossy().to_lowercase()).unwrap_or_default();
+            if platform == "Xbox 360" && ext.is_empty() && parent == "00007000" {
+                if let Some(game_dir) = file.ancestors().nth(3).filter(|d| d.starts_with(&base) && *d != base) {
+                    let title = clean_dir(game_dir);
+                    if !found.iter().any(|g| g.title() == title && g.platform() == platform) {
+                        found.push(new_game(title, platform, file));
+                    }
+                }
+                return;
+            }
+            if !supported(platform, &ext) {
+                return;
+            }
+            if platform == "Xbox 360" && ext == ".xex" {
+                if !file.file_name().is_some_and(|n| n.to_string_lossy().eq_ignore_ascii_case("default.xex")) {
+                    return;
+                }
+                if let Some(dir) = file.parent().filter(|d| *d != base) {
+                    found.push(new_game(clean_dir(dir), platform, file));
+                }
                 return;
             }
             let title = clean_title(file);
@@ -165,6 +252,17 @@ pub fn import_playtime(st: &AppState, db: &mut Db) {
 /// Emulator name for display, from its file name: azahar.exe -> Azahar.
 pub fn emulator_name(executable: &str) -> String {
     let stem = Path::new(executable).file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
+    // Names the file names don't spell the usual way
+    let known = match stem.to_lowercase().as_str() {
+        "pcsx2-qt" | "pcsx2" => "PCSX2",
+        "rpcs3" => "RPCS3",
+        "xemu" => "xemu",
+        "xenia_canary" | "xenia" | "xenia_canary_mousehook" => "Xenia",
+        _ => "",
+    };
+    if !known.is_empty() {
+        return known.to_string();
+    }
     let mut chars = stem.chars();
     match chars.next() {
         Some(first) => first.to_uppercase().collect::<String>() + chars.as_str(),
@@ -228,6 +326,11 @@ pub fn launch(app: &AppHandle, st: &Arc<AppState>, title: &str, choice: Option<&
     }
     let args = match platform.as_str() {
         "Wii U" => vec!["-g".to_string(), path.clone()],
+        // -batch: PCSX2 closes with the game, so the session ends when the player stops playing
+        "PS2" => vec!["-batch".to_string(), "--".to_string(), path.clone()],
+        // --no-gui: RPCS3 boots straight into the game and closes with it. A disc folder boots from its EBOOT.BIN.
+        "PS3" => vec!["--no-gui".to_string(), ps3_eboot(Path::new(&path)).map(|e| e.to_string_lossy().into_owned()).unwrap_or_else(|| path.clone())],
+        "Xbox" => vec!["-dvd_path".to_string(), path.clone()],
         "RetroArch" => {
             let core = db.emulator("RetroArch core");
             if core.is_empty() || !Path::new(&core).exists() {
@@ -294,4 +397,48 @@ pub fn launch(app: &AppHandle, st: &Arc<AppState>, title: &str, choice: Option<&
         }
     });
     Ok(json!({ "started": true, "pid": pid, "emulator": key }))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A PARAM.SFO with TITLE and TITLE_ID, laid out the way PS3 games have it.
+    fn sfo(title: &str, id: &str) -> Vec<u8> {
+        let keys = b"TITLE\0TITLE_ID\0\0";
+        let (t, i) = (format!("{title}\0"), format!("{id}\0"));
+        let (key_start, data_start) = (0x14 + 2 * 16, 0x14 + 2 * 16 + keys.len());
+        let mut b = Vec::new();
+        b.extend_from_slice(b"\0PSF");
+        b.extend_from_slice(&0x101u32.to_le_bytes());
+        b.extend_from_slice(&(key_start as u32).to_le_bytes());
+        b.extend_from_slice(&(data_start as u32).to_le_bytes());
+        b.extend_from_slice(&2u32.to_le_bytes());
+        for (key_off, value, data_off) in [(0u16, &t, 0usize), (6, &i, t.len())] {
+            b.extend_from_slice(&key_off.to_le_bytes());
+            b.extend_from_slice(&0x0204u16.to_le_bytes());
+            b.extend_from_slice(&(value.len() as u32).to_le_bytes());
+            b.extend_from_slice(&(value.len() as u32).to_le_bytes());
+            b.extend_from_slice(&(data_off as u32).to_le_bytes());
+        }
+        b.extend_from_slice(keys);
+        b.extend_from_slice(t.as_bytes());
+        b.extend_from_slice(i.as_bytes());
+        b
+    }
+
+    #[test]
+    fn ps3_folders() {
+        let dir = std::env::temp_dir().join(format!("arcade-ps3-test-{}", std::process::id()));
+        let game = dir.join("Demon's Souls [BLUS30443]");
+        fs::create_dir_all(game.join("PS3_GAME").join("USRDIR")).unwrap();
+        fs::write(game.join("PS3_GAME").join("USRDIR").join("EBOOT.BIN"), b"x").unwrap();
+        fs::write(game.join("PS3_GAME").join("PARAM.SFO"), sfo("Demon's Souls", "BLUS30443")).unwrap();
+        assert_eq!(ps3_eboot(&game), Some(game.join("PS3_GAME").join("USRDIR").join("EBOOT.BIN")));
+        assert_eq!(param_sfo(&game), Some(("Demon's Souls".to_string(), "BLUS30443".to_string())));
+        assert_eq!(clean_dir(Path::new(r"E:\roms\xbox 360\Super Mario Bros. Wonder (USA)")), "Super Mario Bros. Wonder");
+        assert_eq!(emulator_name(r"E:\emulator\PCSX2\pcsx2-qt.exe"), "PCSX2");
+        assert_eq!(emulator_name(r"E:\x\Xenia Canary\xenia_canary.exe"), "Xenia");
+        let _ = fs::remove_dir_all(&dir);
+    }
 }

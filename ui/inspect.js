@@ -10,6 +10,11 @@
     'Wii U': { w: 135, h: 190, d: 14, plastic: '#1c8fd1', inside: '#177bb5', media: 'disc', disc: 120, label: 'Wii U' },
     'Wii': { w: 135, h: 190, d: 14, plastic: '#f2f2f2', inside: '#e2e2e2', light: true, media: 'disc', disc: 120, label: 'Wii' },
     'GameCube': { w: 136, h: 191, d: 14, plastic: '#1c1c1f', inside: '#26262a', media: 'disc', disc: 80, label: 'NINTENDO GAMECUBE' },
+    // PS2 DVDs have a blue-purple data side; PS3 games come in shorter Blu-ray cases; Xbox 360 cases are green.
+    'PS2': { w: 135, h: 190, d: 14, plastic: '#141416', inside: '#1f2024', media: 'disc', disc: 120, under: 'blue', label: 'PlayStation 2' },
+    'PS3': { w: 135, h: 171, d: 13, plastic: '#121317', inside: '#1d1e23', media: 'disc', disc: 120, label: 'PlayStation 3' },
+    'Xbox': { w: 135, h: 190, d: 14, plastic: '#131513', inside: '#1e211e', media: 'disc', disc: 120, label: 'XBOX' },
+    'Xbox 360': { w: 135, h: 190, d: 14, plastic: '#4c9a2a', inside: '#3f8423', media: 'disc', disc: 120, label: 'XBOX 360' },
     'Other': { w: 135, h: 190, d: 14, plastic: '#202023', inside: '#29292d', media: 'disc', disc: 120, label: '' }
   };
   const desktop = () => !!window.arcade?.caseArt;
@@ -171,7 +176,7 @@
     const hole = spec.disc === 80 ? 9.5 : 6.4;
     const top = art.disc ? `<div class="disc-art" style="background-image:${esc(url(art.disc))}"></div>`
       : `<div class="disc-art drawn" style="background-image:${g.cover ? esc(url(g.cover)) : 'none'}"></div><div class="disc-ring"></div>`;
-    return `<div class="disc-face top" style="--hole:${hole}%">${top}<div class="disc-shine"></div></div>${big ? `<div class="disc-face under" style="--hole:${hole}%"></div>` : ''}`;
+    return `<div class="disc-face top" style="--hole:${hole}%">${top}<div class="disc-shine"></div></div>${big ? `<div class="disc-face under${spec.under ? ` tint-${spec.under}` : ''}" style="--hole:${hole}%"></div>` : ''}`;
   }
   function cartHTML(big) {
     const color = spec.cart.color;

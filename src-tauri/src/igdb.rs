@@ -23,10 +23,14 @@ fn slug(platform: &str) -> Option<&'static str> {
         "GameCube" => "ngc",
         "Switch" => "switch",
         "Switch 2" => "switch-2",
+        "PS2" => "ps2",
+        "PS3" => "ps3",
+        "Xbox" => "xbox",
+        "Xbox 360" => "xbox360",
         _ => return None,
     })
 }
-const SLUGS: [&str; 6] = ["3ds", "wii", "wiiu", "ngc", "switch", "switch-2"];
+const SLUGS: [&str; 10] = ["3ds", "wii", "wiiu", "ngc", "switch", "switch-2", "ps2", "ps3", "xbox", "xbox360"];
 
 #[derive(Default)]
 pub struct Session {

@@ -16,6 +16,10 @@ pub fn default_emulators() -> Map<String, Value> {
         ("Switch", r"E:\emulator\eden\eden.exe"),
         ("Switch 2 · Fritchii", r"E:\emulator\fritchii\fritchii.exe"),
         ("Switch 2 · Lichii", r"E:\emulator\litchi\lichii.exe"),
+        ("PS2", r"E:\emulator\PCSX2\pcsx2-qt.exe"),
+        ("PS3", r"E:\emulator\rpcs3\rpcs3.exe"),
+        ("Xbox", r"E:\emulator\xemu-lightgun-edition-windows-v4.0\xemu.exe"),
+        ("Xbox 360", r"E:\emulator\xenia_manager\Emulators\Xenia Canary\xenia_canary.exe"),
         ("RetroArch", r"E:\emulator\retroarch\retroarch.exe"),
         ("RetroArch core", ""),
     ] {

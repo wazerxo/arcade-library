@@ -15,7 +15,8 @@ use std::time::Duration;
 
 const LB_ZIP: &str = "https://gamesdb.launchbox-app.com/Metadata.zip";
 const LB_IMAGES: &str = "https://images.launchbox-app.com/";
-const INDEX_VERSION: u32 = 1;
+// 2: PlayStation 2 and 3, Xbox and Xbox 360 added
+const INDEX_VERSION: u32 = 2;
 const INDEX_DAYS: u64 = 60;
 
 /// LaunchBox platform names for each Arcade console.
@@ -28,10 +29,14 @@ fn lb_platforms(platform: &str) -> &'static [&'static str] {
         "Wii" => &["Nintendo Wii"],
         "GameCube / Wii" => &["Nintendo GameCube", "Nintendo Wii"],
         "Wii U" => &["Nintendo Wii U"],
+        "PS2" => &["Sony Playstation 2"],
+        "PS3" => &["Sony Playstation 3"],
+        "Xbox" => &["Microsoft Xbox"],
+        "Xbox 360" => &["Microsoft Xbox 360"],
         _ => &[],
     }
 }
-const INDEXED: [&str; 6] = ["Nintendo 3DS", "Nintendo Switch", "Nintendo Switch 2", "Nintendo GameCube", "Nintendo Wii", "Nintendo Wii U"];
+const INDEXED: [&str; 10] = ["Nintendo 3DS", "Nintendo Switch", "Nintendo Switch 2", "Nintendo GameCube", "Nintendo Wii", "Nintendo Wii U", "Sony Playstation 2", "Sony Playstation 3", "Microsoft Xbox", "Microsoft Xbox 360"];
 
 /// The LaunchBox image types kept, and the part of the case each one is.
 fn part_of(kind: &str) -> Option<(&'static str, bool)> {

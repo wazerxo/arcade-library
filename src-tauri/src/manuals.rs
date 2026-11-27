@@ -16,7 +16,7 @@ const WORKERS: usize = 6;
 text::re!(MANUAL_WORD, r"(?i)\b(manual|instructions?|instruction booklet|booklet|handbook)\b");
 text::re!(FOREIGN, r"(?i)\b(manual de instrucciones|manuel|mode d.emploi|spielanleitung|anleitung|istruzioni|handleiding|japan(ese)?|japon|korean|chinese|brasileiro|portugu[eê]s|espa[nñ]ol|fran[cç]ais|deutsch|italiano|nederlands|informations importantes)\b");
 text::re!(NOT_MANUAL, r"(?i)\b(cover art|poster|strategy guide|player'?s guide|prima|bradygames|soundtrack|ost|artbook|art book|magazine|valentine|cards?|insert|flyer|catalog(ue)?)\b");
-text::re!(NOISE, r"(?i)\b(manual|instructions?|booklet|handbook|nintendo|game ?cube|gamecube|wii u|wii|switch 2|switch|3ds|ds|ntsc|pal|usa|us|eur|europe|english|en|uk|gc|ngc|dol|rvl|ctr|hac|wup|scan|scans|game|games|the|a|of|for|and|official|original|complete)\b|\b[A-Z]{2,3}-[A-Z0-9]{3,4}(-[A-Z0-9]{3,4})*\b|\(.*?\)|\[.*?\]");
+text::re!(NOISE, r"(?i)\b(manual|instructions?|booklet|handbook|nintendo|game ?cube|gamecube|wii u|wii|switch 2|switch|3ds|ds|ntsc|pal|usa|us|eur|europe|english|en|uk|gc|ngc|dol|rvl|ctr|hac|wup|playstation ?2|playstation ?3|playstation|ps2|ps3|xbox ?360|xbox|x360|microsoft|sony|scan|scans|game|games|the|a|of|for|and|official|original|complete)\b|\b[A-Z]{2,3}-[A-Z0-9]{3,4}(-[A-Z0-9]{3,4})*\b|\(.*?\)|\[.*?\]");
 
 /// Words archive.org uploaders use for each console.
 fn platform_words(platform: &str) -> &'static [&'static str] {
@@ -27,6 +27,10 @@ fn platform_words(platform: &str) -> &'static [&'static str] {
         "Wii" => &["wii", "rvl"],
         "GameCube / Wii" => &["gamecube", "game cube", "wii", "dol", "rvl"],
         "Wii U" => &["wii u", "wup"],
+        "PS2" => &["ps2", "playstation 2", "playstation2"],
+        "PS3" => &["ps3", "playstation 3", "playstation3"],
+        "Xbox" => &["xbox"],
+        "Xbox 360" => &["xbox 360", "x360", "xbox360"],
         _ => &[],
     }
 }
@@ -45,19 +49,23 @@ text::re!(C_DS, r"\b(nds|ds)\b");
 text::re!(C_SWITCH, r"\bswitch\b");
 text::re!(C_GC, r"\b(game ?cube|gcn|ngc)\b");
 text::re!(C_N64, r"\b(n64|nintendo 64)\b");
-text::re!(C_OTHER, r"\b(snes|super nintendo|nes|gba|game ?boy|playstation|ps[1-5]|psp|xbox|pc|sega|genesis)\b");
+text::re!(C_X360, r"\b(xbox ?360|x360)\b");
+text::re!(C_XBOX, r"\bxbox\b");
+text::re!(C_PS2, r"\b(ps2|playstation ?2)\b");
+text::re!(C_PS3, r"\b(ps3|playstation ?3)\b");
+text::re!(C_OTHER, r"\b(snes|super nintendo|nes|gba|game ?boy|playstation|ps[145]|psx|psp|vita|xbox one|series x|pc|sega|genesis)\b");
 
 /// The consoles a title names ("Wii U" is not "Wii", "3DS" is not "DS").
 fn consoles_in(lower: &str) -> Vec<&'static str> {
     let mut out = Vec::new();
     let mut t = lower.to_string();
-    for (re, name) in [(&*C_WIIU, "Wii U"), (&*C_3DS, "3DS")] {
+    for (re, name) in [(&*C_WIIU, "Wii U"), (&*C_3DS, "3DS"), (&*C_X360, "Xbox 360"), (&*C_PS2, "PS2"), (&*C_PS3, "PS3")] {
         if re.is_match(&t) {
             out.push(name);
             t = re.replace_all(&t, " ").into_owned();
         }
     }
-    for (re, name) in [(&*C_WII, "Wii"), (&*C_DS, "DS"), (&*C_SWITCH, "Switch"), (&*C_GC, "GameCube"), (&*C_N64, "N64"), (&*C_OTHER, "Other")] {
+    for (re, name) in [(&*C_WII, "Wii"), (&*C_DS, "DS"), (&*C_SWITCH, "Switch"), (&*C_GC, "GameCube"), (&*C_N64, "N64"), (&*C_XBOX, "Xbox"), (&*C_OTHER, "Other")] {
         if re.is_match(&t) {
             out.push(name);
         }
@@ -72,6 +80,10 @@ fn own_consoles(platform: &str) -> &'static [&'static str] {
         "Wii" => &["Wii"],
         "Wii U" => &["Wii U"],
         "3DS" => &["3DS"],
+        "PS2" => &["PS2"],
+        "PS3" => &["PS3"],
+        "Xbox" => &["Xbox"],
+        "Xbox 360" => &["Xbox 360"],
         _ => &[],
     }
 }
@@ -408,6 +420,13 @@ mod tests {
         assert!(score("Mario & Luigi: Paper Jam", "3DS", "Electronic Manual: Nintendo 3DS – Mario & Luigi: Paper Jam (EN)", "ger", m).unwrap() > 1.0);
         assert_eq!(consoles_in("zelda wii u manual"), ["Wii U"]);
         assert_eq!(consoles_in("mario wii manual"), ["Wii"]);
+        assert_eq!(consoles_in("halo 3 xbox 360 manual"), ["Xbox 360"]);
+        assert_eq!(consoles_in("halo xbox manual"), ["Xbox"]);
+        assert_eq!(consoles_in("god of war playstation 2 manual"), ["PS2"]);
+        // A PS2 game's manual beats the same game's PS3 remaster manual.
+        let ps2 = score("God of War", "PS2", "God of War PlayStation 2 Manual", "eng", m).unwrap();
+        let ps3 = score("God of War", "PS2", "God of War PS3 Manual", "eng", m).unwrap();
+        assert!(ps2 > ps3 + 0.3);
         assert_eq!(plain_name("Pokémon™ X"), "Pokemon X");
         let mut v = vec!["p10.jpg", "p2.jpg", "p1.jpg"];
         v.sort_by(|a, b| natural(a).cmp(&natural(b)));

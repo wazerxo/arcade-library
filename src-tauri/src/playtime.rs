@@ -48,6 +48,7 @@ pub fn game_id(game: &Game) -> Option<String> {
         "3DS" if ext == ".cci" || ext == ".3ds" => read_bytes(path, 0x108, 8).map(|b| hex64(&b)),
         "Switch 2" => (if ext == ".nup" { read_bytes(path, 0xB0, 8).map(|b| hex64(&b)) } else { None }).or(from_name),
         "Switch" | "Wii U" => from_name,
+        "PS3" => crate::library::param_sfo(path).map(|(_, id)| id).filter(|id| !id.is_empty()),
         "GameCube" | "Wii" => {
             let offset = match ext.as_str() {
                 ".ciso" => 0x8000,

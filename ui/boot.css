@@ -76,3 +76,25 @@
 .boot-black { position: absolute; inset: 0; background: #000; opacity: 0; pointer-events: none; transition: opacity .8s ease; }
 .boot.black .boot-black { opacity: 1; }
 @media (max-width: 1000px) { .boot { grid-template-columns: 1fr 1.3fr; } .boot-emblem { display: none; } }
+
+/* Longer console names ("PlayStation 2") at a size that fits */
+.boot-text h1.long { font-size: clamp(30px, 3.4vw, 58px); letter-spacing: .06em; }
+
+.theme-ps2 { --bg1: #2a3fb8; --bg2: #101b6b; --bg3: #040824; }
+.theme-ps3 { --bg1: #3a3d46; --bg2: #121318; --bg3: #000; --bar: #e8e8e8; }
+.theme-xbox { --bg1: #3a8a1f; --bg2: #14400b; --bg3: #051503; --bar: #9be15d; }
+.theme-xbox360 { --bg1: #7fd14a; --bg2: #3b8f1c; --bg3: #123d06; }
+/* PS2: the upright black console with its blue light */
+.boot-ps2 { position: relative; width: 72px; height: 250px; border-radius: 4px; background: linear-gradient(90deg, #121318, #2a2c33 45%, #0c0d10); box-shadow: 0 24px 50px rgba(0, 0, 0, .5), inset 0 0 0 1px rgba(255, 255, 255, .06); rotate: -6deg; }
+.boot-ps2 i { position: absolute; left: 8px; right: 8px; top: 50%; height: 2px; background: #2f55ff; box-shadow: 0 0 10px #4f74ff; }
+.boot-ps2 b { position: absolute; left: 50%; bottom: 20px; width: 14px; height: 14px; translate: -50% 0; border-radius: 50%; background: radial-gradient(circle, #6e84ff, #1d2fae); }
+/* PS3: the glossy curved-top console */
+.boot-ps3 { position: relative; width: 260px; height: 120px; border-radius: 60px 60px 6px 6px / 40px 40px 6px 6px; background: linear-gradient(170deg, #4a4d56, #15161a 45%, #000); box-shadow: 0 24px 50px rgba(0, 0, 0, .6), inset 0 1px 0 rgba(255, 255, 255, .25); rotate: -4deg; }
+.boot-ps3 i { position: absolute; left: 30px; right: 30px; top: 46px; height: 3px; border-radius: 2px; background: linear-gradient(90deg, transparent, #c9ccd4, transparent); }
+/* Xbox: the black box with its green jewel */
+.boot-xbox { position: relative; width: 230px; height: 140px; border-radius: 18px; background: linear-gradient(160deg, #2a2d2a, #0b0c0b); box-shadow: 0 24px 50px rgba(0, 0, 0, .55), inset 0 0 0 1px rgba(255, 255, 255, .06); rotate: -6deg; }
+.boot-xbox i { position: absolute; left: 50%; top: 50%; width: 58px; height: 58px; translate: -50% -50%; border-radius: 50%; background: radial-gradient(circle at 40% 35%, #c8ff8a, #5fbf1e 45%, #1d5a06); box-shadow: 0 0 24px rgba(120, 230, 60, .6); }
+/* Xbox 360: the white console with its ring of light */
+.boot-x360 { position: relative; width: 250px; height: 150px; border-radius: 14px 14px 14px 14px / 30px 30px 14px 14px; background: linear-gradient(160deg, #ffffff, #d7dcd5); box-shadow: 0 24px 50px rgba(0, 0, 0, .35), inset 0 0 0 1px rgba(0, 0, 0, .08); rotate: -6deg; }
+.boot-x360 i { position: absolute; right: 26px; top: 50%; width: 46px; height: 46px; translate: 0 -50%; border-radius: 50%; background: radial-gradient(circle, #f4f6f3 0 50%, #7bd64a 52% 66%, #e9ece8 68%); box-shadow: 0 0 16px rgba(120, 220, 70, .7); }
+.boot-x360 b { position: absolute; left: 26px; right: 90px; top: 50%; height: 4px; translate: 0 -50%; border-radius: 2px; background: #c9cec6; }
