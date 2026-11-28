@@ -123,6 +123,12 @@ fn new_game(title: String, platform: &str, path: &Path) -> Game {
     g
 }
 
+/// True when a game's file or folder is gone while its drive is there. A game on a drive that isn't
+/// plugged in stays in the library, so its playtime isn't lost.
+fn file_deleted(path: &Path) -> bool {
+    !path.exists() && path.ancestors().last().is_some_and(|drive| !drive.as_os_str().is_empty() && drive.exists())
+}
+
 pub fn scan_roms(st: &AppState, db: &mut Db) -> Vec<Game> {
     let root = PathBuf::from(db.rom_root());
     let folders = [
@@ -217,10 +223,10 @@ pub fn scan_roms(st: &AppState, db: &mut Db) -> Vec<Game> {
             None => g.clone(),
         })
         .collect();
-    // Keep games added by hand which are not in the scanned ROM folders.
+    // Keep games added by hand which are not in the scanned ROM folders, unless their file was deleted.
     let found_keys: HashSet<String> = found.iter().filter_map(|g| g.path().map(path_key)).collect();
     for old in &db.games {
-        if old.path().is_none_or(|p| !found_keys.contains(&path_key(p))) {
+        if old.path().is_none_or(|p| !found_keys.contains(&path_key(p)) && !file_deleted(Path::new(p))) {
             result.push(old.clone());
         }
     }
@@ -429,6 +435,13 @@ mod tests {
         b.extend_from_slice(t.as_bytes());
         b.extend_from_slice(i.as_bytes());
         b
+    }
+
+    #[test]
+    fn deleted_files() {
+        let dir = std::env::temp_dir();
+        assert!(file_deleted(&dir.join("arcade-no-such-game.iso")));
+        assert!(!file_deleted(&dir));
     }
 
     #[test]

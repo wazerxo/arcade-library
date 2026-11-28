@@ -22,6 +22,11 @@
 .case .tray, .case .lid { position: absolute; inset: 0; transform-style: preserve-3d; }
 .case .lid { transform-origin: 0 50%; transform: translateZ(calc(var(--d) / 2)); transition: transform .9s cubic-bezier(.35, .65, .2, 1); }
 .case.open .lid { transform: translateZ(calc(var(--d) / 2)) rotateY(-178deg); }
+/* Clicks go to what you see: the flat tray and lid boxes, and the cover once it faces away, would
+   otherwise catch clicks meant for the disc, cartridge or manual. Empty space still turns the case. */
+.case, .case .tray, .case .lid { pointer-events: none; }
+.case .face { pointer-events: auto; }
+.case.open .lid .front { pointer-events: none; }
 .case .face { position: absolute; inset: 0; backface-visibility: hidden; border-radius: 4px; overflow: hidden; background: var(--plastic) center / 100% 100% no-repeat; }
 .case .front, .case .back { box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .06); }
 .case .front::after, .case .back::after { content: ''; position: absolute; inset: 0; background: linear-gradient(115deg, rgba(255, 255, 255, .16) 0%, rgba(255, 255, 255, 0) 32%, rgba(255, 255, 255, 0) 70%, rgba(255, 255, 255, .07) 100%); pointer-events: none; }

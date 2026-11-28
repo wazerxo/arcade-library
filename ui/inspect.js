@@ -201,7 +201,7 @@
   const KEYS = {
     closed: () => [['drag', 'Drag', 'Turn'], ['wheel', 'Scroll', 'Zoom'], ['f', 'F', 'Turn over'], ['o', 'O', 'Open case'], ...manualKey(), ['esc', 'Esc', 'Close']],
     open: () => [['o', 'O', 'Close case'], ['d', 'D', spec.media === 'disc' ? 'Take out disc' : 'Take out cartridge'], ...manualKey(), ['esc', 'Esc', 'Close']],
-    media: () => [['f', 'F', 'Turn over'], ...(spec.media === 'disc' ? [['s', 'S', spinning ? 'Stop spinning' : 'Spin']] : []), ['wheel', 'Scroll', 'Zoom'], ['esc', 'Esc', spec.media === 'disc' ? 'Put disc back' : 'Put cartridge back']],
+    media: () => [['f', 'F', 'Turn over'], ...(spec.media === 'disc' ? [['s', 'S', spinning ? 'Stop spinning' : 'Spin'], ...(spinning ? [] : [['r', 'R', 'Reset position']])] : []), ['wheel', 'Scroll', 'Zoom'], ['esc', 'Esc', spec.media === 'disc' ? 'Put disc back' : 'Put cartridge back']],
     manual: () => [['arrows', '← →', 'Turn page'], ['wheel', 'Scroll', 'Zoom'], ...(canFindManuals() ? [['c', 'C', 'Other manual']] : []), ['esc', 'Esc', 'Put manual back']],
     pick: () => [['esc', 'Esc', 'Back']]
   };
@@ -520,7 +520,23 @@
     el('inspect-media').classList.toggle('still', !spinning);
     renderBar();
   }
-  const actions = { f: turnOver, o: toggleOpen, d: takeOut, m: readManual, c: () => openPick(), s: toggleSpin, esc: back };
+  // R turns a stopped disc back upright (the short way round), face up and at normal size.
+  function resetDisc() {
+    if (mode !== 'media' || spec.media !== 'disc' || spinning) return;
+    const face = el('inspect-media-flip').querySelector('.disc-face.top'), spin = face?.getAnimations()[0];
+    if (flipped) turnOver();
+    mediaZoom = 1;
+    el('inspect-media-flip').parentElement.style.setProperty('--zoom', 1);
+    if (!spin) return;
+    const turn = 24000, from = Number(spin.currentTime) || 0, past = from % turn, to = from - past + (past > turn / 2 ? turn : 0), start = performance.now();
+    const step = now => {
+      const t = Math.min(1, (now - start) / 450), ease = 1 - (1 - t) ** 3;
+      spin.currentTime = from + (to - from) * ease;
+      if (t < 1) requestAnimationFrame(step);
+    };
+    requestAnimationFrame(step);
+  }
+  const actions = { f: turnOver, o: toggleOpen, d: takeOut, m: readManual, c: () => openPick(), s: toggleSpin, r: resetDisc, esc: back };
   el('inspect-bar').addEventListener('click', e => { const b = e.target.closest('[data-key]'); if (b) actions[b.dataset.key]?.(); });
   el('inspect-close').onclick = close;
   el('inspect-source').addEventListener('click', e => {
