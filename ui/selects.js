@@ -72,5 +72,5 @@
   document.addEventListener('pointerdown', e => { if (openMenu && !e.target.closest('.fancy-select')) close(); }, true);
   addEventListener('resize', close);
   addEventListener('scroll', close, true);
-  document.querySelectorAll('#platform-filter, #sort').forEach(enhance);
+  document.querySelectorAll('#sort').forEach(enhance);
 })();

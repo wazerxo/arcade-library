@@ -5,6 +5,7 @@ const STAT_COLORS={'3DS':'#4cc38a','DS':'#8fd16a','Switch 2':'#ffb224','Switch':
 const MON=['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'],MONL=['January','February','March','April','May','June','July','August','September','October','November','December'],DOW=['Mon','Tue','Wed','Thu','Fri','Sat','Sun'];
 const statPeriod=(()=>{const now=new Date(),p={mode:'year',y:now.getFullYear(),m:now.getMonth()};try{Object.assign(p,JSON.parse(localStorage.getItem('arcade.statsPeriod'))||{})}catch{}return p})();
 let statChosen=false; // true once a view is picked this run
+let statConsoles; // the Stats page's console dropdown, made on the first render
 function fh(s){return s<60?(s>0?'<1 min':'0 min'):s<3600?Math.round(s/60)+' min':(s>=360000?Math.round(s/3600):(s/3600).toFixed(1).replace(/\.0$/,''))+' h'}
 const dayKey=d=>`${d.getFullYear()}-${d.getMonth()}-${d.getDate()}`;
 const shortDate=d=>`${MON[d.getMonth()]} ${d.getDate()}${d.getFullYear()!==new Date().getFullYear()?`, ${d.getFullYear()}`:''}`;
@@ -20,7 +21,7 @@ function statSummary(ss,[a,b],all){
   const by=new Map(),days=new Map(),plat=new Map();let count=0,dated=0;
   for(const x of ss){if(x.t<a||x.t>=b)continue;count++;dated+=x.s;const o=by.get(x.g)||{g:x.g,s:0,n:0,last:x.t};o.s+=x.s;o.n++;if(x.t>o.last)o.last=x.t;by.set(x.g,o);const k=dayKey(x.t);days.set(k,(days.get(k)||0)+x.s)}
   let undated=0;
-  if(all)for(const g of games){const full=playSeconds(g);if(full<=0)continue;const o=by.get(g)||{g,s:0,n:0,last:g.lastPlayed?new Date(g.lastPlayed):null};if(full>o.s){undated+=full-o.s;o.s=full}by.set(g,o)}
+  if(all)for(const g of games){if(!statConsoles.shows(g.platform))continue;const full=playSeconds(g);if(full<=0)continue;const o=by.get(g)||{g,s:0,n:0,last:g.lastPlayed?new Date(g.lastPlayed):null};if(full>o.s){undated+=full-o.s;o.s=full}by.set(g,o)}
   const list=[...by.values()].filter(o=>o.s>0).sort((p,q)=>q.s-p.s);
   for(const o of list)plat.set(o.g.platform,(plat.get(o.g.platform)||0)+o.s);
   return{list,days,count,dated,undated,total:dated+undated,plat:[...plat].sort((p,q)=>q[1]-p[1])};
@@ -59,9 +60,12 @@ function statHeat(p,ss,sum,bounds){
 }
 
 function renderStats(){
-  const ss=statSessions(),bounds=statBounds(ss);
+  statConsoles||=consoleFilter($('#stats-consoles'),'arcade.statsHiddenConsoles',{onChange:renderStats});
+  statConsoles.refresh();
+  // The period limits come from every session, so ticking consoles doesn't move the month or year shown.
+  const every=statSessions(),bounds=statBounds(every),ss=every.filter(x=>statConsoles.shows(x.g.platform));
   // With no dated sessions yet, month and year would be empty: open on All time until a view is picked.
-  const p=!ss.length&&!statChosen?{...statPeriod,mode:'all'}:statPeriod,all=p.mode==='all';
+  const p=!every.length&&!statChosen?{...statPeriod,mode:'all'}:statPeriod,all=p.mode==='all';
   // Keep the period inside the months that have data (or the current one).
   const cur=new Date();if(!all){const max=p.mode==='year'?cur.getFullYear()*12:cur.getFullYear()*12+cur.getMonth(),min=p.mode==='year'?bounds.first.getFullYear()*12:bounds.first.getFullYear()*12+bounds.first.getMonth(),v=Math.min(max,Math.max(min,p.y*12+(p.mode==='year'?0:p.m)));p.y=Math.floor(v/12);if(p.mode==='month')p.m=v%12}
   try{localStorage.setItem('arcade.statsPeriod',JSON.stringify(statPeriod))}catch{}
@@ -71,7 +75,8 @@ function renderStats(){
   $('#stats-prev').disabled=all||at<=(p.mode==='year'?bounds.first.getFullYear()*12:bounds.first.getFullYear()*12+bounds.first.getMonth());
   $('#stats-next').disabled=all||at>=(p.mode==='year'?cur.getFullYear()*12:cur.getFullYear()*12+cur.getMonth());
   const sum=statSummary(ss,statRange(p),all);
-  if(!sum.total){$('#stats-body').innerHTML=`<div class="st-card st-empty">${ss.length||games.some(g=>playSeconds(g)>0)?`<p>Nothing recorded in ${statLabel(p)}. Month and year views count the games you launch from Arcade.</p><button type="button" class="primary" data-stat-go='{"mode":"all"}'>SHOW ALL TIME</button>`:'No playtime yet. Launch a game from Arcade and your stats will appear here.'}</div>`;return}
+  if(statConsoles.none()&&games.length){$('#stats-body').innerHTML='<div class="st-card st-empty">No console is ticked. Tick one or more to see their stats.</div>';return}
+  if(!sum.total){$('#stats-body').innerHTML=`<div class="st-card st-empty">${ss.length||games.some(g=>statConsoles.shows(g.platform)&&playSeconds(g)>0)?`<p>Nothing recorded in ${statLabel(p)}. Month and year views count the games you launch from Arcade.</p><button type="button" class="primary" data-stat-go='{"mode":"all"}'>SHOW ALL TIME</button>`:statConsoles.all()?'No playtime yet. Launch a game from Arcade and your stats will appear here.':'No playtime yet on the ticked consoles.'}</div>`;return}
   const pp=statPrev(p),ps=pp&&statSummary(ss,statRange(pp),false),vs=p.mode==='month'?`vs ${MONL[pp.m]}`:`vs ${p.y-1}`;
   const delta=(a,b)=>{if(!ps)return !ss.length?'':`<span class="st-delta">Since ${MON[bounds.first.getMonth()]} ${bounds.first.getFullYear()}</span>`;if(!b)return `<span class="st-delta">${a?'New':'—'}</span>`;const d=Math.round((a-b)/b*100);return `<span class="st-delta ${d>0?'up':d<0?'down':''}">${d>0?'▲':d<0?'▼':'■'} ${Math.abs(d)}% ${vs}</span>`};
   const avg=sum.days.size?sum.dated/sum.days.size:0,pavg=ps?.days.size?ps.dated/ps.days.size:0,top=sum.list[0].s;

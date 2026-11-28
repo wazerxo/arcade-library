@@ -31,7 +31,7 @@
       </section>
       <section class="library-section">
         <div class="shelf-head library-head"><h2>My games <span class="muted" id="visible-count"></span></h2>
-          <div class="controls"><label>PLATFORM <select id="platform-filter"><option value="all">All consoles</option></select></label><label>SORT BY <select id="sort"><option value="hours">Hours played</option><option value="name">Name</option><option value="recent">Recently played</option><option value="platform">Console</option></select></label>
+          <div class="controls"><div class="control">CONSOLES <span id="library-consoles"></span></div><label>SORT BY <select id="sort"><option value="hours">Hours played</option><option value="name">Name</option><option value="recent">Recently played</option><option value="platform">Console</option></select></label>
           <button id="view-toggle" class="icon-button" title="Toggle list view">☷</button></div>
         </div>
         <div id="games" class="game-grid"></div>
@@ -39,7 +39,7 @@
       </section>
       <section id="stats-page" class="stats-page hidden">
         <div class="st-head"><div><h1>Stats</h1><p class="stats-intro">A look at where your playtime goes.</p></div>
-          <div class="st-period"><div class="st-seg" id="stats-seg"><button type="button" data-period="month">MONTH</button><button type="button" data-period="year">YEAR</button><button type="button" data-period="all">ALL TIME</button></div><div class="st-step"><button type="button" id="stats-prev" aria-label="Previous period">‹</button><b id="stats-label"></b><button type="button" id="stats-next" aria-label="Next period">›</button></div></div></div>
+          <div class="st-period"><span id="stats-consoles"></span><div class="st-seg" id="stats-seg"><button type="button" data-period="month">MONTH</button><button type="button" data-period="year">YEAR</button><button type="button" data-period="all">ALL TIME</button></div><div class="st-step"><button type="button" id="stats-prev" aria-label="Previous period">‹</button><b id="stats-label"></b><button type="button" id="stats-next" aria-label="Next period">›</button></div></div></div>
         <div id="stats-body" class="st-body"></div>
         <p class="tracking-note">Playtime comes from each emulator's own records (Azahar, Dolphin, Cemu, Eden, Fritchii, Lichii, PCSX2, RPCS3 and RetroArch), so games you start directly in those count too. melonDS, xemu and Xenia keep no record Arcade can read, so their time counts when you launch from Arcade. Arcade also times the games it launches, and shows whichever total is higher. Month and year views use the sessions Arcade times, since emulator records have no dates.</p>
       </section>
