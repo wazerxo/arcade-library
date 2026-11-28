@@ -41,7 +41,7 @@
     document.addEventListener('contextmenu', e => { if (!e.target.closest?.('input, textarea')) e.preventDefault(); });
   }
   // app.js first, then inspect.js, which builds on it.
-  for (const src of ['app.js', 'inspect.js', 'boot.js']) {
+  for (const src of ['app.js', 'inspect.js', 'boot.js', 'selects.js']) {
     const script = document.createElement('script');
     script.src = src;
     script.async = false;

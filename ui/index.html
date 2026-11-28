@@ -18,7 +18,7 @@
   <div class="layout">
     <aside class="sidebar">
       <button id="home-button" class="home-button"><span>⌂</span> HOME</button>
-      <div class="side-tools"><input id="search" placeholder="Search your library…" aria-label="Search"><button id="add-game" title="Add a game">＋</button></div>
+      <div class="side-tools"><input id="search" placeholder="Search your library…" aria-label="Search"></div>
       <div class="side-heading" data-collapse="favorites" role="button"><span class="side-dash">−</span><span>Favorites</span><span class="heading-count" id="favorite-count"></span><button id="favorite-sort" class="side-filter" title="Sort favorites">A—Z</button></div>
       <ul id="favorites" class="side-games"></ul>
       <div id="consoles" class="side-groups"></div>
@@ -107,16 +107,6 @@
       </section>
     </main>
   </div>
-  <dialog id="game-dialog">
-    <form id="game-form">
-      <div class="dialog-top"><div><span class="eyebrow">EXPAND YOUR COLLECTION</span><h2>Add a game</h2></div><button type="button" class="icon-button" id="close-dialog">✕</button></div>
-      <label>GAME TITLE<input name="title" required placeholder="e.g. The Legend of Zelda: Wind Waker"></label>
-      <label>CONSOLE<select name="platform" required><option>3DS</option><option>DS</option><option>Switch 2</option><option>Switch</option><option>GameCube</option><option>Wii</option><option>Wii U</option><option>PS2</option><option>PS3</option><option>Xbox</option><option>Xbox 360</option><option>RetroArch</option><option>Other</option></select></label>
-      <label>GAME FILE PATH <span class="muted">(optional for now)</span><input name="path" placeholder="Select or paste a ROM / game path"></label>
-      <label>COVER IMAGE URL <span class="muted">(optional)</span><input name="cover" placeholder="https://…"></label>
-      <div class="dialog-actions"><button type="button" class="quiet" id="cancel-dialog">CANCEL</button><button class="primary">ADD TO LIBRARY</button></div>
-    </form>
-  </dialog>
   <dialog id="switch-dialog">
     <div class="dialog-top"><div><span class="eyebrow">SWITCH 2 GAME</span><h2>Choose your emulator</h2></div><button type="button" class="icon-button" id="close-switch">✕</button></div>
     <p class="switch-hint">Pick which emulator to use for this launch.</p>

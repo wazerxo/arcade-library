@@ -82,8 +82,6 @@ function treeClick(e){const game=e.target.closest('[data-game-select]');if(game)
 $('#favorites').addEventListener('click',treeClick);
 $('#games').addEventListener('click',e=>{const card=e.target.closest('.game-card');if(!card)return;const title=card.dataset.title;if(e.target.closest('.favorite-toggle')){favorites.has(title)?favorites.delete(title):favorites.add(title);save();render()}else openGame(title)});
 $('#recent').addEventListener('click',e=>{const card=e.target.closest('.recent-card');if(!card)return;if(e.target.closest('.play-button'))launch(card.dataset.title);else openGame(card.dataset.title)});
-const dialog=$('#game-dialog');$('#add-game').onclick=()=>dialog.showModal();$('#close-dialog').onclick=$('#cancel-dialog').onclick=()=>dialog.close();
-$('#game-form').addEventListener('submit',e=>{e.preventDefault();const d=new FormData(e.target),title=d.get('title').trim();if(games.some(g=>g.title.toLowerCase()===title.toLowerCase())){alert('That game is already in your library.');return}games.push({title,platform:d.get('platform'),hours:0,path:d.get('path').trim(),cover:d.get('cover').trim()});save();e.target.reset();dialog.close();render()});
 const collectionDialog=$('#collection-dialog');let editingCollection=null;
 // One window for both: a new collection (title = a game to start it with), or adding games to an existing one (edit = its index).
 function openCollectionDialog(title='',edit=-1){const c=collections[edit]||null;editingCollection=c;const form=$('#collection-form');form.reset();
