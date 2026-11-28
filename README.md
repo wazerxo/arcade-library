@@ -36,7 +36,8 @@ Arcade doesn’t include any emulators or games.
 
 ## Playtime
 
-- Reads the playtime each emulator records itself: Azahar (3DS), Dolphin (GameCube, Wii), Cemu (Wii U) and Eden, Fritchii and Lichii (Switch, Switch 2). Games are matched by the title or disc ID in the ROM file, so games started directly in an emulator count too. Fritchii and Lichii start from a copy of Eden’s data, so when several emulators know a game, the largest playtime is used.
+- The Stats page shows playtime by month, year or all time. Month and year views count the games launched from Arcade (any emulator), since emulator records have no dates; melonDS, xemu and Xenia keep no record, so only that time counts for them.
+- Reads the playtime each emulator records itself: Azahar (3DS), Dolphin (GameCube, Wii), Cemu (Wii U), Eden, Fritchii and Lichii (Switch, Switch 2), PCSX2 (PS2, .iso discs), RPCS3 (PS3) and RetroArch (runtime logs). Games are matched by the title or disc ID in the ROM file, so games started directly in an emulator count too. Fritchii and Lichii start from a copy of Eden’s data, so when several emulators know a game, the largest playtime is used.
 - Also times games launched through Arcade until the emulator closes, and shows the higher of the two totals. If you close Arcade while a game is running, it stays open in the background until the emulator closes, so that session is still saved.
 
 Your library is saved on your PC, in `%APPDATA%\com.arcade.library`.

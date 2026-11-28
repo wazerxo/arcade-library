@@ -4,6 +4,7 @@
 const STAT_COLORS={'3DS':'#4cc38a','DS':'#8fd16a','Switch 2':'#ffb224','Switch':'#ff6369','GameCube / Wii':'#9b8afb','GameCube':'#9b8afb','Wii':'#c7cbd0','Wii U':'#1a9fff','PS2':'#3dd6d0','PS3':'#5b8def','Xbox':'#5fc35f','Xbox 360':'#a3d65c','RetroArch':'#e879c6','Other':'#858a8f'};
 const MON=['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'],MONL=['January','February','March','April','May','June','July','August','September','October','November','December'],DOW=['Mon','Tue','Wed','Thu','Fri','Sat','Sun'];
 const statPeriod=(()=>{const now=new Date(),p={mode:'year',y:now.getFullYear(),m:now.getMonth()};try{Object.assign(p,JSON.parse(localStorage.getItem('arcade.statsPeriod'))||{})}catch{}return p})();
+let statChosen=false; // true once a view is picked this run
 function fh(s){return s<60?(s>0?'<1 min':'0 min'):s<3600?Math.round(s/60)+' min':(s>=360000?Math.round(s/3600):(s/3600).toFixed(1).replace(/\.0$/,''))+' h'}
 const dayKey=d=>`${d.getFullYear()}-${d.getMonth()}-${d.getDate()}`;
 const shortDate=d=>`${MON[d.getMonth()]} ${d.getDate()}${d.getFullYear()!==new Date().getFullYear()?`, ${d.getFullYear()}`:''}`;
@@ -58,22 +59,24 @@ function statHeat(p,ss,sum,bounds){
 }
 
 function renderStats(){
-  const p=statPeriod,ss=statSessions(),bounds=statBounds(ss),all=p.mode==='all';
+  const ss=statSessions(),bounds=statBounds(ss);
+  // With no dated sessions yet, month and year would be empty: open on All time until a view is picked.
+  const p=!ss.length&&!statChosen?{...statPeriod,mode:'all'}:statPeriod,all=p.mode==='all';
   // Keep the period inside the months that have data (or the current one).
   const cur=new Date();if(!all){const max=p.mode==='year'?cur.getFullYear()*12:cur.getFullYear()*12+cur.getMonth(),min=p.mode==='year'?bounds.first.getFullYear()*12:bounds.first.getFullYear()*12+bounds.first.getMonth(),v=Math.min(max,Math.max(min,p.y*12+(p.mode==='year'?0:p.m)));p.y=Math.floor(v/12);if(p.mode==='month')p.m=v%12}
-  try{localStorage.setItem('arcade.statsPeriod',JSON.stringify(p))}catch{}
+  try{localStorage.setItem('arcade.statsPeriod',JSON.stringify(statPeriod))}catch{}
   document.querySelectorAll('#stats-seg button').forEach(b=>b.classList.toggle('on',b.dataset.period===p.mode));
   $('#stats-label').textContent=statLabel(p);
   const at=p.y*12+(p.mode==='month'?p.m:0);
   $('#stats-prev').disabled=all||at<=(p.mode==='year'?bounds.first.getFullYear()*12:bounds.first.getFullYear()*12+bounds.first.getMonth());
   $('#stats-next').disabled=all||at>=(p.mode==='year'?cur.getFullYear()*12:cur.getFullYear()*12+cur.getMonth());
   const sum=statSummary(ss,statRange(p),all);
-  if(!sum.total){$('#stats-body').innerHTML=`<div class="st-card st-empty">${ss.length||games.some(g=>playSeconds(g)>0)?`Nothing played in ${statLabel(p)}.`:'No playtime yet. Launch a game from Arcade and your stats will appear here.'}</div>`;return}
+  if(!sum.total){$('#stats-body').innerHTML=`<div class="st-card st-empty">${ss.length||games.some(g=>playSeconds(g)>0)?`<p>Nothing recorded in ${statLabel(p)}. Month and year views count the games you launch from Arcade.</p><button type="button" class="primary" data-stat-go='{"mode":"all"}'>SHOW ALL TIME</button>`:'No playtime yet. Launch a game from Arcade and your stats will appear here.'}</div>`;return}
   const pp=statPrev(p),ps=pp&&statSummary(ss,statRange(pp),false),vs=p.mode==='month'?`vs ${MONL[pp.m]}`:`vs ${p.y-1}`;
-  const delta=(a,b)=>{if(!ps)return `<span class="st-delta">Since ${MON[bounds.first.getMonth()]} ${bounds.first.getFullYear()}</span>`;if(!b)return `<span class="st-delta">${a?'New':'—'}</span>`;const d=Math.round((a-b)/b*100);return `<span class="st-delta ${d>0?'up':d<0?'down':''}">${d>0?'▲':d<0?'▼':'■'} ${Math.abs(d)}% ${vs}</span>`};
+  const delta=(a,b)=>{if(!ps)return !ss.length?'':`<span class="st-delta">Since ${MON[bounds.first.getMonth()]} ${bounds.first.getFullYear()}</span>`;if(!b)return `<span class="st-delta">${a?'New':'—'}</span>`;const d=Math.round((a-b)/b*100);return `<span class="st-delta ${d>0?'up':d<0?'down':''}">${d>0?'▲':d<0?'▼':'■'} ${Math.abs(d)}% ${vs}</span>`};
   const avg=sum.days.size?sum.dated/sum.days.size:0,pavg=ps?.days.size?ps.dated/ps.days.size:0,top=sum.list[0].s;
   $('#stats-body').innerHTML=`
-  <div class="st-kpis"><div class="st-kpi"><span class="eyebrow">Playtime</span><b>${fh(sum.total)}</b>${delta(sum.total,ps?.total)}</div><div class="st-kpi"><span class="eyebrow">Days played</span><b>${sum.days.size}</b>${delta(sum.days.size,ps?.days.size)}</div><div class="st-kpi"><span class="eyebrow">Avg per play day</span><b>${fh(avg)}</b>${delta(avg,pavg)}</div><div class="st-kpi"><span class="eyebrow">Sessions</span><b>${sum.count}</b>${delta(sum.count,ps?.count)}</div></div>
+  <div class="st-kpis"><div class="st-kpi"><span class="eyebrow">Playtime</span><b>${fh(sum.total)}</b>${delta(sum.total,ps?.total)}</div><div class="st-kpi"><span class="eyebrow">Days played</span><b>${sum.days.size}</b>${delta(sum.days.size,ps?.days.size)}</div><div class="st-kpi"><span class="eyebrow">Avg per play day</span><b>${sum.days.size?fh(avg):'—'}</b>${delta(avg,pavg)}</div><div class="st-kpi"><span class="eyebrow">Sessions</span><b>${sum.count}</b>${delta(sum.count,ps?.count)}</div></div>
   <div class="st-card"><h2>${p.mode==='month'?'Calendar':'Every day you played'}<small>${statLabel(p)}</small></h2>${statHeat(p,ss,sum,bounds)}</div>
   <div class="st-grid"><div class="st-card"><h2>Games<small>${sum.list.length} played</small></h2><div class="st-scroll"><table class="st-table"><thead><tr><th>#</th><th>Game</th><th></th><th class="r">Time</th><th class="r">Sessions</th><th class="r">Last</th></tr></thead><tbody>
     ${sum.list.map((o,i)=>`<tr data-stat-game="${esc(o.g.title)}" tabindex="0"><td class="st-rank">${String(i+1).padStart(2,'0')}</td><td class="st-name"><div class="st-gcell"><div class="st-thumb">${coverHTML(o.g)}</div><div>${esc(o.g.title)}<br><span class="st-ctag" style="--pc:${STAT_COLORS[o.g.platform]||STAT_COLORS.Other}">${esc(String(o.g.platform||'Other').toUpperCase())}</span></div></div></td><td class="st-barcell"><div class="st-ib"><div style="width:${o.s/top*100}%"></div></div></td><td class="r">${fh(o.s)}</td><td class="r">${o.n||'—'}</td><td class="r st-dim">${o.last&&!isNaN(o.last)?shortDate(o.last):'—'}</td></tr>`).join('')}
@@ -83,9 +86,9 @@ function renderStats(){
 }
 
 document.addEventListener('click',e=>{
-  const seg=e.target.closest('#stats-seg button');if(seg){statPeriod.mode=seg.dataset.period;renderStats();return}
-  const step=e.target.closest('#stats-prev,#stats-next');if(step){const d=step.id==='stats-next'?1:-1;if(statPeriod.mode==='year')statPeriod.y+=d;else{const v=statPeriod.y*12+statPeriod.m+d;statPeriod.y=Math.floor(v/12);statPeriod.m=v%12}renderStats();return}
-  const go=e.target.closest('[data-stat-go]');if(go){Object.assign(statPeriod,JSON.parse(go.dataset.statGo));renderStats();$('#stats-page').scrollIntoView({block:'start'});return}
+  const seg=e.target.closest('#stats-seg button');if(seg){statChosen=true;statPeriod.mode=seg.dataset.period;renderStats();return}
+  const step=e.target.closest('#stats-prev,#stats-next');if(step){statChosen=true;const d=step.id==='stats-next'?1:-1;if(statPeriod.mode==='year')statPeriod.y+=d;else{const v=statPeriod.y*12+statPeriod.m+d;statPeriod.y=Math.floor(v/12);statPeriod.m=v%12}renderStats();return}
+  const go=e.target.closest('[data-stat-go]');if(go){statChosen=true;Object.assign(statPeriod,JSON.parse(go.dataset.statGo));renderStats();$('#stats-page').scrollIntoView({block:'start'});return}
   const row=e.target.closest('[data-stat-game]');if(row)openGame(row.dataset.statGame);
 });
 document.addEventListener('keydown',e=>{const row=e.target.closest?.('[data-stat-game]');if(row&&e.key==='Enter')openGame(row.dataset.statGame)});

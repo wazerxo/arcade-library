@@ -134,6 +134,134 @@ fn read_cemu(file: &Path) -> Records {
     out
 }
 
+// PCSX2: inis/playtime.dat, one line per disc: serial, seconds played, last played (Unix time).
+fn read_pcsx2(file: &Path) -> Records {
+    let mut out = Records::new();
+    let Ok(text) = fs::read_to_string(file) else { return out };
+    for line in text.lines() {
+        let mut fields = line.split_whitespace();
+        let (Some(serial), Some(seconds), Some(last)) = (fields.next(), fields.next(), fields.next()) else { continue };
+        let (Ok(seconds), Ok(last)) = (seconds.parse::<u64>(), last.parse::<u64>()) else { continue };
+        let last_played = if last > 0 { iso_from_secs(last as f64) } else { None };
+        out.insert(serial.to_uppercase(), Rec { seconds: seconds as f64, last_played });
+    }
+    out
+}
+
+/// "2026-11-28T21:05:00" or "2026-11-28 21:05:00" in this PC's time zone, as the UTC form the library uses.
+fn iso_from_local(text: &str) -> Option<String> {
+    let text = text.trim().trim_matches('"').replace('T', " ");
+    let time = chrono::NaiveDateTime::parse_from_str(text.get(..19)?, "%Y-%m-%d %H:%M:%S").ok()?;
+    time.and_local_timezone(chrono::Local).earliest().map(|t| iso(t.with_timezone(&chrono::Utc)))
+}
+
+// RPCS3: GuiConfigs/persistent_settings.dat, an INI file with [Playtime] (title ID = milliseconds)
+// and [LastPlayed] (title ID = date and time).
+fn read_rpcs3(file: &Path) -> Records {
+    let mut out = Records::new();
+    let Ok(text) = fs::read_to_string(file) else { return out };
+    let mut section = "";
+    for line in text.lines().map(str::trim) {
+        if let Some(name) = line.strip_prefix('[').and_then(|l| l.strip_suffix(']')) {
+            section = name;
+            continue;
+        }
+        let Some((id, value)) = line.split_once('=') else { continue };
+        let (id, value) = (id.trim().to_uppercase(), value.trim().trim_matches('"'));
+        match section {
+            "Playtime" => {
+                if let Ok(ms) = value.parse::<u64>() {
+                    out.entry(id).or_default().seconds = ms as f64 / 1000.0;
+                }
+            }
+            "LastPlayed" => out.entry(id).or_default().last_played = iso_from_local(value),
+            _ => {}
+        }
+    }
+    out
+}
+
+/// A path as a record key: the same whichever slashes or letter case it was written with.
+fn path_record_key(path: &str) -> String {
+    format!("path:{}", path.replace('\\', "/").trim_end_matches('/').to_lowercase())
+}
+
+// RPCS3 lists where each game it knows is stored (games.yml, "TITLEID: path"). That identifies disc
+// images, which have no PARAM.SFO to read.
+fn add_rpcs3_paths(records: &mut Records, file: &Path) {
+    let Ok(text) = fs::read_to_string(file) else { return };
+    for line in text.lines() {
+        let Some((id, path)) = line.split_once(": ") else { continue };
+        let id = id.trim().trim_matches('"').to_uppercase();
+        if let Some(record) = records.get(&id).cloned() {
+            records.insert(path_record_key(path.trim().trim_matches('"')), record);
+        }
+    }
+}
+
+// RetroArch: runtime logs, <logs>/<core>/<game file name>.lrtl (and <logs>/<name>.lrtl when it keeps
+// one total for all cores), with "runtime": "H:MM:SS" and "last_played".
+fn read_lrtl(file: &Path) -> Option<Rec> {
+    let json: Value = serde_json::from_str(fs::read_to_string(file).ok()?.trim_start_matches('\u{feff}')).ok()?;
+    let mut seconds = 0u64;
+    for part in json.get("runtime")?.as_str()?.split(':') {
+        seconds = seconds * 60 + part.trim().parse::<u64>().ok()?;
+    }
+    let last_played = json.get("last_played").and_then(Value::as_str).and_then(iso_from_local);
+    Some(Rec { seconds: seconds as f64, last_played })
+}
+fn add_lrtl(records: &mut Records, file: &Path) {
+    if ext_of(file) != ".lrtl" {
+        return;
+    }
+    let (Some(stem), Some(r)) = (file.file_stem(), read_lrtl(file)) else { return };
+    let record = records.entry(format!("file:{}", stem.to_string_lossy().to_lowercase())).or_default();
+    record.seconds += r.seconds; // time with different cores adds up
+    if r.last_played > record.last_played {
+        record.last_played = r.last_played;
+    }
+}
+fn read_retroarch(logs: &Path) -> Records {
+    let (mut total, mut per_core) = (Records::new(), Records::new());
+    for path in fs::read_dir(logs).into_iter().flatten().flatten().map(|e| e.path()) {
+        if path.is_dir() {
+            for file in fs::read_dir(&path).into_iter().flatten().flatten() {
+                add_lrtl(&mut per_core, &file.path());
+            }
+        } else {
+            add_lrtl(&mut total, &path);
+        }
+    }
+    for (key, r) in per_core {
+        let record = total.entry(key).or_default();
+        record.seconds = record.seconds.max(r.seconds);
+        if r.last_played > record.last_played {
+            record.last_played = r.last_played;
+        }
+    }
+    total
+}
+
+/// The log folder set in retroarch.cfg, or the default "logs" inside the playlists folder.
+fn retroarch_log_dir(dir: &Path) -> PathBuf {
+    let config = fs::read_to_string(dir.join("retroarch.cfg")).unwrap_or_default();
+    let setting = |name: &str| -> Option<PathBuf> {
+        let value = config.lines().find_map(|l| {
+            let (key, value) = l.split_once('=')?;
+            (key.trim() == name).then(|| value.trim().trim_matches('"'))
+        })?;
+        if value.is_empty() || value == "default" {
+            return None;
+        }
+        // ":\folder" means a folder next to retroarch.exe
+        Some(match value.strip_prefix(':') {
+            Some(rest) => dir.join(rest.trim_start_matches(['\\', '/'])),
+            None => PathBuf::from(value),
+        })
+    };
+    setting("runtime_log_directory").unwrap_or_else(|| setting("playlist_directory").unwrap_or_else(|| dir.join("playlists")).join("logs"))
+}
+
 // ---------- Where each emulator keeps its data ----------
 // Portable folders next to the emulator first, then the usual per-user folders.
 fn existing_dirs(candidates: impl IntoIterator<Item = Option<PathBuf>>) -> Vec<PathBuf> {
@@ -207,6 +335,26 @@ pub fn collect(app_data: &Path, documents: Option<&Path>, emulators: &Map<String
         sources.push((&["Switch", "Switch 2"], records));
     }
 
+    // PCSX2 keeps its data in Documents, or next to the program in portable mode (portable.txt can name
+    // a folder there).
+    let portable = exe_dir("PS2").map(|d| match fs::read_to_string(d.join("portable.txt")) {
+        Ok(folder) => d.join(folder.trim()),
+        Err(_) => d,
+    });
+    for dir in existing_dirs([portable, documents.map(|d| d.join("PCSX2"))]) {
+        sources.push((&["PS2"], read_pcsx2(&dir.join("inis").join("playtime.dat"))));
+    }
+    if let Some(dir) = exe_dir("PS3") {
+        let mut records = read_rpcs3(&dir.join("GuiConfigs").join("persistent_settings.dat"));
+        for list in [dir.join("config").join("games.yml"), dir.join("games.yml")] {
+            add_rpcs3_paths(&mut records, &list);
+        }
+        sources.push((&["PS3"], records));
+    }
+    for dir in existing_dirs([exe_dir("RetroArch"), Some(app_data.join("RetroArch"))]) {
+        sources.push((&["RetroArch"], read_retroarch(&retroarch_log_dir(&dir))));
+    }
+
     let mut by_platform: HashMap<&'static str, Records> = HashMap::new();
     for (platforms, records) in sources {
         for &platform in platforms {
@@ -223,12 +371,26 @@ pub fn collect(app_data: &Path, documents: Option<&Path>, emulators: &Map<String
     by_platform
 }
 
+/// A game's record: by the ID inside its file, else (PS3 disc images, RetroArch) by where the file is.
+fn find_record(records: &Records, game: &Game) -> Option<Rec> {
+    if let Some(record) = game_id(game).and_then(|id| records.get(&id)) {
+        return Some(record.clone());
+    }
+    let path = game.path()?;
+    let key = match game.platform() {
+        "PS3" => path_record_key(path),
+        "RetroArch" => format!("file:{}", Path::new(path).file_stem()?.to_string_lossy().to_lowercase()),
+        _ => return None,
+    };
+    records.get(&key).cloned()
+}
+
 /// Writes emulatorSeconds (and a newer lastPlayed) onto each game. Returns true if anything changed.
 pub fn apply(games: &mut [Game], app_data: &Path, documents: Option<&Path>, emulators: &Map<String, Value>) -> bool {
     let by_platform = collect(app_data, documents, emulators);
     let mut changed = false;
     for game in games.iter_mut() {
-        let record = game_id(game).and_then(|id| by_platform.get(game.platform())?.get(&id).cloned());
+        let record = by_platform.get(game.platform()).and_then(|records| find_record(records, game));
         let seconds = record.as_ref().map_or(0.0, |r| r.seconds.round());
         if game.num("emulatorSeconds") != seconds {
             game.set("emulatorSeconds", seconds as u64);
@@ -242,4 +404,52 @@ pub fn apply(games: &mut [Game], app_data: &Path, documents: Option<&Path>, emul
         }
     }
     changed
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn folder(name: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!("arcade-playtime-{}-{name}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    #[test]
+    fn pcsx2_lines() {
+        let file = folder("pcsx2").join("playtime.dat");
+        fs::write(&file, format!("{:<32} {:<20} {:<20}\n", "SLES-50967", 5400, 1_790_000_000u64)).unwrap();
+        let r = read_pcsx2(&file);
+        assert_eq!(r["SLES-50967"].seconds, 5400.0);
+        assert!(r["SLES-50967"].last_played.is_some());
+    }
+
+    #[test]
+    fn rpcs3_by_id_and_path() {
+        let dir = folder("rpcs3");
+        fs::write(dir.join("p.dat"), "[Playtime]\nBLES01807=7200000\n\n[LastPlayed]\nBLES01807=2026-11-20T18:30:00\n").unwrap();
+        fs::write(dir.join("games.yml"), "BLES01807: E:/roms/ps3/Game.iso\n").unwrap();
+        let mut r = read_rpcs3(&dir.join("p.dat"));
+        add_rpcs3_paths(&mut r, &dir.join("games.yml"));
+        assert_eq!(r["BLES01807"].seconds, 7200.0);
+        let found = &r[&path_record_key(r"E:\roms\ps3\Game.iso")];
+        assert_eq!(found.seconds, 7200.0);
+        assert!(found.last_played.is_some());
+    }
+
+    #[test]
+    fn retroarch_logs_add_up_across_cores() {
+        let dir = folder("retroarch");
+        for (core, runtime) in [("Snes9x", "1:00:00"), ("bsnes", "0:30:05")] {
+            let logs = dir.join("playlists").join("logs").join(core);
+            fs::create_dir_all(&logs).unwrap();
+            let log = format!(r#"{{"version":"1.0","runtime":"{runtime}","last_played":"2026-11-20 18:30:00"}}"#);
+            fs::write(logs.join("Chrono Trigger.lrtl"), log).unwrap();
+        }
+        fs::write(dir.join("retroarch.cfg"), "playlist_directory = \":\\playlists\"\nruntime_log_directory = \"default\"\n").unwrap();
+        let r = read_retroarch(&retroarch_log_dir(&dir));
+        assert_eq!(r["file:chrono trigger"].seconds, 5405.0);
+    }
 }
