@@ -1,51 +1,45 @@
 # Arcade Library
 
-A Windows desktop game library for the emulator folders at `E:\roms`, with local favorites, collections, emulator launching, and playtime tracking.
+A Windows desktop library and launcher for your emulator games, with favorites, collections and playtime tracking.
 
 ## Download
 
-Get the installer (`Arcade-Library_…_x64-setup.exe`) from the [latest release](https://github.com/wazerxo/arcade-library/releases/latest). Windows may say "Windows protected your PC" because the installer isn't code-signed: click **More info**, then **Run anyway**. Then open **Settings** in Arcade, set your ROM folder and emulator paths, and press **Scan for games**.
+Get the installer (`Arcade-Library_…_x64-setup.exe`) from the [latest release](https://github.com/wazerxo/arcade-library/releases/latest). Windows may say "Windows protected your PC" because the installer isn't code-signed: click **More info**, then **Run anyway**. Then follow [Setting up](#setting-up).
 
 Arcade checks for a new version each time it opens and offers to install it.
 
-## Releasing an update
+## Setting up
 
-```powershell
-powershell -ExecutionPolicy Bypass -File scripts\release.ps1 -Version 0.2.1 -Notes "What changed" -Publish
-```
+Put your games in one folder, with a subfolder for each console you use:
 
-This sets the version, builds a signed installer, and publishes a GitHub release with it and `latest.json`, which installed copies read to find the update. It needs the signing key at `%USERPROFILE%\.tauri\arcade-updater.key` (keep a backup: without it, installed copies can never be updated again) and the GitHub CLI logged in (`gh auth login`). Leave out `-Publish` to only build the files into `release\`.
+| Console | Subfolder | Game files | Emulator |
+| --- | --- | --- | --- |
+| 3DS | `3DS` | `.cci`, `.3ds`, `.cia` | Azahar |
+| DS | `DS` | `.nds`, `.dsi`, `.srl` | melonDS |
+| GameCube | `gamecube` | `.iso`, `.ciso`, `.gcm`, `.rvz`, `.gcz` | Dolphin |
+| Wii | `wii` | `.iso`, `.wbfs`, `.rvz`, `.gcz` | Dolphin |
+| Wii U | `wiiu` | one folder per game, with its `.rpx` in `code\` | Cemu |
+| Switch | `switch` | `.xci`, `.nsp` | Eden |
+| Switch 2 | `switch 2` | `.nup` | Fritchii or Lichii (Arcade asks which) |
+| PS2 | `ps2` | `.iso`, `.chd`, `.cso`, `.zso`, `.cue` | PCSX2 |
+| PS3 | `ps3` | game folders, or `.iso` | RPCS3 |
+| Xbox | `xbox` | `.iso`, `.xiso` | xemu |
+| Xbox 360 | `xbox 360` | `.iso`, `.zar`, `.xex`, or game folders | Xenia |
 
-## Building it yourself
+Then, in Arcade’s **Settings**:
 
-Arcade is a [Tauri](https://tauri.app) app: the interface in `ui\` runs in Windows' built-in WebView2, and the Rust side is in `src-tauri\`. It needs [Rust](https://rustup.rs) with the Microsoft C++ Build Tools, and Node.js for the Tauri command-line tool. Open PowerShell in this folder and run:
+1. Next to **ROM root folder**, press **Browse** and pick that folder.
+2. Next to each emulator you use, press **Browse** and pick its `.exe`.
+3. Press **Scan for games**.
 
-```powershell
-npm install
-npm start
-```
+Arcade doesn’t include any emulators or games.
 
-To build a Windows installer (written to `src-tauri\target\release\bundle\nsis\`):
+## Playtime
 
-```powershell
-npm run dist
-```
+- Reads the playtime each emulator records itself: Azahar (3DS), Dolphin (GameCube, Wii), Cemu (Wii U) and Eden, Fritchii and Lichii (Switch, Switch 2). Games are matched by the title or disc ID in the ROM file, so games started directly in an emulator count too. Fritchii and Lichii start from a copy of Eden’s data, so when several emulators know a game, the largest playtime is used.
+- Also times games launched through Arcade until the emulator closes, and shows the higher of the two totals. If you close Arcade while a game is running, it stays open in the background until the emulator closes, so that session is still saved.
 
-To run the tests:
-
-```powershell
-cargo test --manifest-path src-tauri\Cargo.toml
-```
-
-## Included setup
-
-- Scans `E:\roms\3DS`, `gamecube`, `wii`, `switch`, `switch 2`, and `wiiu`.
-- Uses Azahar, Dolphin, Cemu, Eden, Fritchii, Lichii, and RetroArch paths found on this PC. BoxShelf is not configured as an emulator.
-- Prompts for Fritchii or Lichii when launching Switch 2 games.
-- Reads the playtime each emulator records itself: Azahar (3DS), Dolphin (GameCube, Wii), Cemu (Wii U) and Eden, Fritchii and Lichii (Switch, Switch 2). Games are matched by the title or disc ID in the ROM file, so games started directly in an emulator count too. Fritchii and Lichii start from a copy of Eden's data, so when several emulators know a game, the largest playtime is used.
-- Also times games launched through Arcade until the emulator closes, and shows the higher of the two totals. If you close Arcade while a game is running, it stays open in the background until the emulator closes, so that session is still saved. Library data is saved in the per-user application data folder (`%APPDATA%\com.arcade.library`).
-
-Emulator paths can be changed in **Settings**. RetroArch also needs a core DLL selected there; the current RetroArch `cores` folder was empty when checked. The Wii ROM folder is currently empty, so no Wii games will appear until files are added. Azahar was found at `C:\Program Files\Azahar\azahar.exe`.
+Your library is saved on your PC, in `%APPDATA%\com.arcade.library`.
 
 ## Game info and art
 
@@ -70,3 +64,32 @@ Pressing Play shows a short launch screen in the console's colours, with the gam
 Each game page shows how well the game runs, from the emulator projects' public compatibility data: Azahar's compatibility list for 3DS, the Dolphin wiki for GameCube and Wii (rating, known problems, latest test report) and the Cemu wiki for Wii U, [Lichii's community reports](https://lichii.zortos.me) for Switch 2, PCSX2's game database for PS2 (by the disc serial read from the ISO, or the name), RPCS3's compatibility list for PS3, xemu's compatibility reports for Xbox (by the title ID read from the disc image) and Xenia's compatibility tracker for Xbox 360. Results are saved and rechecked weekly. Eden (Switch) and melonDS (DS) have no public compatibility list, so those games only show your own rating.
 
 Arcade never downloads game files. Game scanning and launching use files already on this PC.
+
+## Building it yourself
+
+Arcade is a [Tauri](https://tauri.app) app: the interface in `ui\` runs in Windows' built-in WebView2, and the Rust side is in `src-tauri\`. It needs [Rust](https://rustup.rs) with the Microsoft C++ Build Tools, and Node.js for the Tauri command-line tool. Open PowerShell in this folder and run:
+
+```powershell
+npm install
+npm start
+```
+
+To build a Windows installer (written to `src-tauri\target\release\bundle\nsis\`):
+
+```powershell
+npm run dist
+```
+
+To run the tests:
+
+```powershell
+cargo test --manifest-path src-tauri\Cargo.toml
+```
+
+## Releasing an update
+
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts\release.ps1 -Version 1.0.1 -Notes "What changed" -Publish
+```
+
+This sets the version, builds a signed installer, and publishes a GitHub release with it and `latest.json`, which installed copies read to find the update. It needs the signing key at `%USERPROFILE%\.tauri\arcade-updater.key` (keep a backup: without it, installed copies can never be updated again) and the GitHub CLI logged in (`gh auth login`). Leave out `-Publish` to only build the files into `release\`.

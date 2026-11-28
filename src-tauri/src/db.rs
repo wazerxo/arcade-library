@@ -4,30 +4,39 @@ use serde_json::{json, Map, Value};
 
 pub type Game = Map<String, Value>;
 
-pub const ROM_ROOT: &str = r"E:\roms";
-
+/// Every emulator Arcade knows, with no path: each PC chooses its own in Settings.
 pub fn default_emulators() -> Map<String, Value> {
-    let mut m = Map::new();
-    for (k, v) in [
-        ("3DS", r"C:\Program Files\Azahar\azahar.exe"),
-        ("GameCube", r"E:\emulator\Dolphin-x64\Dolphin.exe"),
-        ("Wii", r"E:\emulator\Dolphin-x64\Dolphin.exe"),
-        ("Wii U", r"E:\emulator\cemu-2.6-windows-x64\Cemu_2.6\Cemu.exe"),
-        ("Switch", r"E:\emulator\eden\eden.exe"),
-        ("Switch 2 · Fritchii", r"E:\emulator\fritchii\fritchii.exe"),
-        ("Switch 2 · Lichii", r"E:\emulator\litchi\lichii.exe"),
-        ("DS", r"E:\emulator\melonds\melonDS.exe"),
-        ("PS2", r"E:\emulator\PCSX2\pcsx2-qt.exe"),
-        ("PS3", r"E:\emulator\rpcs3\rpcs3.exe"),
-        ("Xbox", r"E:\emulator\xemu-lightgun-edition-windows-v4.0\xemu.exe"),
-        ("Xbox 360", r"E:\emulator\xenia_manager\Emulators\Xenia Canary\xenia_canary.exe"),
-        ("RetroArch", r"E:\emulator\retroarch\retroarch.exe"),
-        ("RetroArch core", ""),
-    ] {
-        m.insert(k.into(), v.into());
-    }
-    m
+    [
+        "3DS", "GameCube", "Wii", "Wii U", "Switch", "Switch 2 · Fritchii", "Switch 2 · Lichii", "DS", "PS2", "PS3",
+        "Xbox", "Xbox 360", "RetroArch", "RetroArch core",
+    ]
+    .into_iter()
+    .map(|k| (k.to_string(), Value::from("")))
+    .collect()
 }
+
+/// The preview games in ui/app.js.
+const SAMPLE_GAMES: [&str; 19] = [
+    "The Legend of Zelda: Breath of the Wild",
+    "Metroid Prime",
+    "Mario Kart: Double Dash!!",
+    "Super Mario Galaxy",
+    "The Legend of Zelda: Twilight Princess",
+    "Pokémon X",
+    "Animal Crossing: New Leaf",
+    "Super Smash Bros. for Nintendo 3DS",
+    "Mario Kart 8 Deluxe",
+    "Super Mario Odyssey",
+    "Hades",
+    "Super Mario Party Jamboree",
+    "Donkey Kong Bananza",
+    "Sonic the Hedgehog 2",
+    "Castlevania: Symphony of the Night",
+    "Chrono Trigger",
+    "Street Fighter II Turbo",
+    "Pikmin 2",
+    "Wii Sports",
+];
 
 /// JavaScript's idea of "truthy", for values read from the library file.
 pub fn truthy(v: &Value) -> bool {
@@ -140,13 +149,13 @@ impl Db {
             .filter_map(|v| v.as_str().map(String::from))
             .collect();
         let collections = array("collections");
-        // Saved settings over the defaults, and saved emulator paths over the default paths.
+        // Saved settings over the empty defaults.
         let saved = match o.remove("settings") {
             Some(Value::Object(s)) => s,
             _ => Map::new(),
         };
         let mut settings = Map::new();
-        settings.insert("romRoot".into(), ROM_ROOT.into());
+        settings.insert("romRoot".into(), "".into());
         settings.insert("emulators".into(), Value::Null);
         let mut emulators = default_emulators();
         for (k, v) in saved {
@@ -159,7 +168,31 @@ impl Db {
             }
         }
         settings.insert("emulators".into(), Value::Object(emulators));
-        Db { games, favorites, recent, collections, settings, extra: o }
+        let mut db = Db { games, favorites, recent, collections, settings, extra: o };
+        db.clean_up_after_1_0_0(|p| std::path::Path::new(p).exists());
+        db
+    }
+
+    /// Once per library: removes what Arcade 1.0.0 could save on a new PC. It gave everyone the folder and
+    /// emulator paths of the PC it was made on, and showed made-up sample games in an empty library.
+    fn clean_up_after_1_0_0(&mut self, exists: impl Fn(&str) -> bool) {
+        if self.extra.get("pathsChecked").is_some_and(truthy) {
+            return;
+        }
+        let clear = |v: &mut Value| {
+            if v.as_str().is_some_and(|p| !p.is_empty() && !exists(p)) {
+                *v = "".into();
+            }
+        };
+        if let Some(root) = self.settings.get_mut("romRoot") {
+            clear(root);
+        }
+        if let Some(Value::Object(emulators)) = self.settings.get_mut("emulators") {
+            emulators.values_mut().for_each(clear);
+        }
+        // A sample game has no file. Real games, scanned or added by hand, always have one.
+        self.games.retain(|g| g.path().is_some() || !SAMPLE_GAMES.contains(&g.title()));
+        self.extra.insert("pathsChecked".into(), true.into());
     }
 
     pub fn to_value(&self) -> Value {
@@ -187,7 +220,7 @@ impl Db {
             .to_string()
     }
     pub fn rom_root(&self) -> String {
-        Some(self.settings.str("romRoot")).filter(|r| !r.is_empty()).unwrap_or(ROM_ROOT).to_string()
+        self.settings.str("romRoot").trim().to_string()
     }
     /// A top-level object such as "igdb" or "sgdb" (empty if missing).
     pub fn obj(&self, key: &str) -> Map<String, Value> {
@@ -219,4 +252,42 @@ pub fn iso(t: chrono::DateTime<chrono::Utc>) -> String {
 }
 pub fn iso_from_secs(secs: f64) -> Option<String> {
     chrono::DateTime::from_timestamp_millis((secs * 1000.0) as i64).map(iso)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_new_library_has_no_paths() {
+        let db = Db::default();
+        assert_eq!(db.rom_root(), "");
+        assert!(db.emulators().values().all(|v| v.as_str() == Some("")));
+    }
+
+    #[test]
+    fn saved_sample_games_are_removed() {
+        let games = json!({ "games": [
+            { "title": "Hades", "platform": "Switch" },
+            { "title": "Hades", "platform": "Switch", "path": "Q:/games/hades.nsp" },
+            { "title": "Added by hand" },
+        ] });
+        let titles: Vec<_> = Db::from_value(games).games.iter().map(|g| (g.title().to_string(), g.path().is_some())).collect();
+        assert_eq!(titles, [("Hades".to_string(), true), ("Added by hand".to_string(), false)]);
+    }
+
+    #[test]
+    fn missing_paths_are_cleared_once() {
+        let here = std::env::current_exe().unwrap().display().to_string();
+        let gone = r"Q:\nowhere\emulator.exe";
+        let saved = json!({ "settings": { "romRoot": gone, "emulators": { "3DS": here, "Wii": gone } } });
+        let db = Db::from_value(saved);
+        assert_eq!(db.rom_root(), "");
+        assert_eq!(db.emulator("3DS"), here);
+        assert_eq!(db.emulator("Wii"), "");
+        // A path chosen later is kept, even while its drive is unplugged.
+        let mut value = db.to_value();
+        value["settings"]["romRoot"] = gone.into();
+        assert_eq!(Db::from_value(value).rom_root(), gone);
+    }
 }

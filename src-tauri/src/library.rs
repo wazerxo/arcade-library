@@ -141,7 +141,8 @@ pub fn scan_roms(st: &AppState, db: &mut Db) -> Vec<Game> {
     let mut found: Vec<Game> = Vec::new();
     for (platform, folder) in folders {
         let base = root.join(folder);
-        if !base.exists() {
+        // With no folder chosen, "3DS" alone would be looked up wherever Arcade happens to run from.
+        if root.as_os_str().is_empty() || !base.exists() {
             continue;
         }
         if platform == "Wii U" {

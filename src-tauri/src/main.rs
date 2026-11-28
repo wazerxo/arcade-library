@@ -114,7 +114,18 @@ async fn initial_data(st: St<'_>) -> Res<Value> {
 
 #[tauri::command]
 async fn scan(st: St<'_>) -> Res<Value> {
-    blocking(&st, |st| json!(library::scan_roms(st, &mut st.db()))).await
+    blocking(&st, |st| {
+        let mut db = st.db();
+        let root = db.rom_root();
+        if root.is_empty() {
+            return Err("Choose your game folder first.".to_string());
+        }
+        if !std::path::Path::new(&root).is_dir() {
+            return Err(format!("The game folder could not be found: {root}"));
+        }
+        Ok(json!(library::scan_roms(st, &mut db)))
+    })
+    .await?
 }
 
 #[tauri::command]
@@ -153,6 +164,17 @@ async fn browse_executable(window: tauri::WebviewWindow) -> Res<String> {
         .pick_file(move |picked| {
             let _ = tx.send(picked);
         });
+    let picked = rx.await.ok().flatten().and_then(|p| p.into_path().ok());
+    Ok(picked.map(|p| p.display().to_string()).unwrap_or_default())
+}
+
+#[tauri::command]
+async fn browse_folder(window: tauri::WebviewWindow) -> Res<String> {
+    use tauri_plugin_dialog::DialogExt;
+    let (tx, rx) = tokio::sync::oneshot::channel();
+    window.dialog().file().set_parent(&window).set_title("Choose your game folder").pick_folder(move |picked| {
+        let _ = tx.send(picked);
+    });
     let picked = rx.await.ok().flatten().and_then(|p| p.into_path().ok());
     Ok(picked.map(|p| p.display().to_string()).unwrap_or_default())
 }
@@ -542,6 +564,7 @@ fn main() {
             get_settings,
             save_settings,
             browse_executable,
+            browse_folder,
             save_library,
             game_details,
             show_in_folder,

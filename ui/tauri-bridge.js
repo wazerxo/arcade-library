@@ -14,6 +14,7 @@
       getSettings: () => invoke('get_settings'),
       saveSettings: settings => invoke('save_settings', { settings }),
       browseExecutable: () => invoke('browse_executable'),
+      browseFolder: () => invoke('browse_folder'),
       onPlaytime: on('arcade:playtime'),
       saveLibrary: data => { invoke('save_library', { data }).catch(console.error); },
       gameDetails: title => invoke('game_details', { title }),

@@ -47,7 +47,7 @@
         <h1>Settings</h1>
         <p class="stats-intro">Arcade keeps your library and playtime locally on this PC.</p>
         <div class="settings-card"><div class="settings-card-head"><div><h2>Game folders</h2><p>Scan the folders where your games are stored.</p></div><button id="scan-games" class="primary">SCAN FOR GAMES</button></div>
-          <label class="settings-field">ROM ROOT FOLDER<input id="rom-root" value="E:\roms"></label><p id="scan-status" class="settings-note">Default: E:\roms · scans console subfolders automatically.</p></div>
+          <label class="settings-field">ROM ROOT FOLDER<div class="path-picker"><input id="rom-root" placeholder="Choose the folder that holds your games"><button type="button" id="browse-rom-root">BROWSE</button></div></label><p id="scan-status" class="settings-note">Arcade scans the console subfolders inside it.</p></div>
         <div class="settings-card" id="igdb-card"><div class="settings-card-head"><div><h2>Game info and art</h2><p>Covers, screenshots and descriptions from IGDB, and wide banners from SteamGridDB, using your own free keys.</p></div><button id="igdb-fetch" class="primary">GET GAME INFO</button></div>
           <ol class="igdb-steps">
             <li>Sign in at <button type="button" class="link-button" data-external="https://dev.twitch.tv/console">dev.twitch.tv/console</button> with your Twitch account. Two-factor authentication has to be turned on.</li>
