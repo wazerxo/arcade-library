@@ -42,6 +42,8 @@ pub struct AppState {
     pub azahar: tokio::sync::Mutex<Option<(i64, Value)>>,
     /// The LaunchBox box-scan index, once loaded. Held while it downloads, so it downloads once.
     pub lb_index: tokio::sync::Mutex<Option<Arc<boxart::LbIndex>>>,
+    /// A newer version found by update_check, ready for update_install.
+    update: tokio::sync::Mutex<Option<tauri_plugin_updater::Update>>,
 }
 
 impl AppState {
@@ -427,6 +429,43 @@ async fn manual_clear(st: St<'_>, title: String) -> Res<()> {
     Ok(())
 }
 
+/// Looks for a newer version on GitHub (the latest release's latest.json). ARCADE_UPDATE_URL points it
+/// elsewhere, to try an update before publishing it. Returns null when this is the newest version.
+#[tauri::command]
+async fn update_check(app: AppHandle, st: St<'_>) -> Res<Value> {
+    use tauri_plugin_updater::UpdaterExt;
+    let mut builder = app.updater_builder();
+    if let Ok(url) = std::env::var("ARCADE_UPDATE_URL") {
+        let url = url::Url::parse(&url).map_err(|e| e.to_string())?;
+        builder = builder.endpoints(vec![url]).map_err(|e| e.to_string())?;
+    }
+    let found = builder.build().map_err(|e| e.to_string())?.check().await.map_err(|e| format!("Couldn't check for updates ({e})."))?;
+    let info = found.as_ref().map(|u| json!({ "version": u.version, "current": u.current_version, "notes": u.body, "date": u.date.map(|d| d.to_string()) }));
+    *st.update.lock().await = found;
+    Ok(info.unwrap_or(Value::Null))
+}
+
+/// Downloads the update found by update_check, checks its signature, installs it and restarts Arcade.
+#[tauri::command]
+async fn update_install(app: AppHandle, st: St<'_>) -> Res<()> {
+    if !st.running.lock().unwrap_or_else(|e| e.into_inner()).is_empty() {
+        return Err("Close your game first: updating restarts Arcade, and the session's playtime would be lost.".into());
+    }
+    let update = st.update.lock().await.clone().ok_or("Check for updates first.")?;
+    let (mut done, emitter) = (0u64, app.clone());
+    update
+        .download_and_install(
+            move |chunk, total| {
+                done += chunk as u64;
+                let _ = emitter.emit("arcade:update-progress", json!({ "done": done, "total": total }));
+            },
+            || {},
+        )
+        .await
+        .map_err(|e| format!("The update couldn't be installed ({e})."))?;
+    app.restart();
+}
+
 /// Opens only the sites the app links to.
 #[tauri::command]
 async fn open_external(url: String) -> Res<bool> {
@@ -479,6 +518,7 @@ fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
         sgdb_last: tokio::sync::Mutex::new(None),
         azahar: tokio::sync::Mutex::new(None),
         lb_index: tokio::sync::Mutex::new(None),
+        update: tokio::sync::Mutex::new(None),
     }));
     WebviewWindowBuilder::new(app, "main", WebviewUrl::App("index.html".into()))
         .title("Arcade Library")
@@ -493,6 +533,7 @@ fn main() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
+        .plugin(tauri_plugin_updater::Builder::new().build())
         .register_uri_scheme_protocol("media", media::handle)
         .setup(setup)
         .invoke_handler(tauri::generate_handler![
@@ -517,6 +558,8 @@ fn main() {
             manual_search,
             manual_get,
             manual_clear,
+            update_check,
+            update_install,
             open_external
         ])
         .build(tauri::generate_context!())

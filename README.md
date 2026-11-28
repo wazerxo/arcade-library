@@ -2,6 +2,20 @@
 
 A Windows desktop game library for the emulator folders at `E:\roms`, with local favorites, collections, emulator launching, and playtime tracking.
 
+## Download
+
+Get the installer (`Arcade-Library_…_x64-setup.exe`) from the [latest release](https://github.com/wazerxo/arcade-library/releases/latest). Windows may say "Windows protected your PC" because the installer isn't code-signed: click **More info**, then **Run anyway**. Then open **Settings** in Arcade, set your ROM folder and emulator paths, and press **Scan for games**.
+
+Arcade checks for a new version each time it opens and offers to install it.
+
+## Releasing an update
+
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts\release.ps1 -Version 0.2.1 -Notes "What changed" -Publish
+```
+
+This sets the version, builds a signed installer, and publishes a GitHub release with it and `latest.json`, which installed copies read to find the update. It needs the signing key at `%USERPROFILE%\.tauri\arcade-updater.key` (keep a backup: without it, installed copies can never be updated again) and the GitHub CLI logged in (`gh auth login`). Leave out `-Publish` to only build the files into `release\`.
+
 ## Two versions
 
 Arcade is being moved from Electron to Rust ([Tauri](https://tauri.app)). Both versions share the interface in `ui\`:

@@ -35,13 +35,17 @@
       manualSearch: (title, query) => invoke('manual_search', { title, query: query || null }),
       manualGet: (title, id, label) => invoke('manual_get', { title, id, label }),
       manualClear: title => invoke('manual_clear', { title }),
-      onManualProgress: on('arcade:manual-progress')
+      onManualProgress: on('arcade:manual-progress'),
+      updateCheck: () => invoke('update_check'),
+      updateInstall: () => invoke('update_install'),
+      onUpdateProgress: on('arcade:update-progress'),
+      appVersion: () => tauri.app.getVersion()
     };
     // No browser menu (Back, Reload, Inspect…) on right-click, except in text fields for copy and paste.
     document.addEventListener('contextmenu', e => { if (!e.target.closest?.('input, textarea')) e.preventDefault(); });
   }
   // app.js first, then inspect.js, which builds on it.
-  for (const src of ['app.js', 'inspect.js', 'boot.js', 'selects.js']) {
+  for (const src of ['app.js', 'inspect.js', 'boot.js', 'selects.js', 'update.js']) {
     const script = document.createElement('script');
     script.src = src;
     script.async = false;

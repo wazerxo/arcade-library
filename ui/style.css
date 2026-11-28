@@ -434,3 +434,17 @@ dialog::backdrop { background: #050708c9; backdrop-filter: blur(4px); }
   .game-bar-actions { margin-left: 0; }
   .about-grid, .activity-summary { grid-template-columns: 1fr; }
 }
+
+/* "Arcade 0.2.0 is available" banner at the top of the page (update.js) */
+.update-banner { display: flex; align-items: center; gap: 14px; margin: 14px 0 4px; padding: 10px 14px; border: 1px solid #1f4a73; border-radius: 4px; background: #11283d; }
+.update-banner.hidden { display: none; }
+.update-dot { width: 9px; height: 9px; flex: none; border-radius: 50%; background: var(--accent); box-shadow: 0 0 10px var(--accent); }
+.update-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; margin-right: auto; }
+.update-text b { color: var(--bright); font-size: 13px; }
+.update-text span { color: var(--text2); font-size: 11.5px; }
+.update-bar { width: 160px; height: 4px; border-radius: 2px; background: #23384c; overflow: hidden; }
+.update-bar i { display: block; width: 0; height: 100%; background: var(--accent); transition: width .2s; }
+.update-banner .primary { background: var(--accent); color: #fff; }
+.update-banner .primary:disabled { opacity: .6; }
+.update-later { border: 0; background: none; color: var(--muted); font-size: 11px; font-weight: 700; }
+.update-later:hover { color: var(--bright); }
