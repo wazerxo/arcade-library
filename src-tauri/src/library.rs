@@ -38,6 +38,7 @@ fn clean_name(stem: &str) -> String {
 fn supported(platform: &str, ext: &str) -> bool {
     let list: &[&str] = match platform {
         "3DS" => &[".cci", ".3ds", ".cia"],
+        "DS" => &[".nds", ".dsi", ".srl"],
         "GameCube" => &[".iso", ".ciso", ".gcm", ".rvz", ".gcz"],
         "Wii" => &[".iso", ".wbfs", ".rvz", ".gcz"],
         "Switch" => &[".xci", ".nsp"],
@@ -126,6 +127,7 @@ pub fn scan_roms(st: &AppState, db: &mut Db) -> Vec<Game> {
     let root = PathBuf::from(db.rom_root());
     let folders = [
         ("3DS", "3DS"),
+        ("DS", "DS"),
         ("GameCube", "gamecube"),
         ("Wii", "wii"),
         ("Switch", "switch"),
@@ -256,6 +258,7 @@ pub fn emulator_name(executable: &str) -> String {
     let known = match stem.to_lowercase().as_str() {
         "pcsx2-qt" | "pcsx2" => "PCSX2",
         "rpcs3" => "RPCS3",
+        "melonds" => "melonDS",
         "xemu" => "xemu",
         "xenia_canary" | "xenia" | "xenia_canary_mousehook" => "Xenia",
         _ => "",

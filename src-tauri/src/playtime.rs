@@ -49,6 +49,9 @@ pub fn game_id(game: &Game) -> Option<String> {
         "Switch 2" => (if ext == ".nup" { read_bytes(path, 0xB0, 8).map(|b| hex64(&b)) } else { None }).or(from_name),
         "Switch" | "Wii U" => from_name,
         "PS3" => crate::library::param_sfo(path).map(|(_, id)| id).filter(|id| !id.is_empty()),
+        "DS" => crate::discs::ds_game_code(path),
+        "PS2" if ext == ".iso" => crate::discs::ps2_serial(path),
+        "Xbox" if ext == ".iso" || ext == ".xiso" => crate::discs::xbox_title_id(path),
         "GameCube" | "Wii" => {
             let offset = match ext.as_str() {
                 ".ciso" => 0x8000,

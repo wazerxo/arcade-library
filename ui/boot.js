@@ -9,6 +9,7 @@
     'Switch': { name: 'Switch', theme: 'switch', emblem: '<div class="boot-joycons"><i></i><b></b><i></i></div>' },
     'Switch 2': { name: 'Switch 2', theme: 'switch2', emblem: '<div class="boot-joycons"><i></i><b></b><i></i></div>' },
     '3DS': { name: '3DS', theme: 'n3ds', emblem: '<div class="boot-3ds"><i></i><b></b></div>' },
+    'DS': { name: 'DS', theme: 'nds', emblem: '<div class="boot-3ds silver"><i></i><b></b></div>' },
     'PS2': { name: 'PlayStation 2', theme: 'ps2', emblem: '<div class="boot-ps2"><i></i><b></b></div>' },
     'PS3': { name: 'PlayStation 3', theme: 'ps3', emblem: '<div class="boot-ps3"><i></i></div>' },
     'Xbox': { name: 'Xbox', theme: 'xbox', emblem: '<div class="boot-xbox"><i></i></div>' },

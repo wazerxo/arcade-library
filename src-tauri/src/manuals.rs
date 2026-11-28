@@ -22,6 +22,7 @@ text::re!(NOISE, r"(?i)\b(manual|instructions?|booklet|handbook|nintendo|game ?c
 fn platform_words(platform: &str) -> &'static [&'static str] {
     match platform {
         "3DS" => &["3ds", "nintendo 3ds", "ctr"],
+        "DS" => &["nintendo ds", "nds", "ds", "ntr"],
         "Switch" | "Switch 2" => &["switch", "hac"],
         "GameCube" => &["gamecube", "game cube", "dol", "ngc"],
         "Wii" => &["wii", "rvl"],
@@ -80,6 +81,7 @@ fn own_consoles(platform: &str) -> &'static [&'static str] {
         "Wii" => &["Wii"],
         "Wii U" => &["Wii U"],
         "3DS" => &["3DS"],
+        "DS" => &["DS"],
         "PS2" => &["PS2"],
         "PS3" => &["PS3"],
         "Xbox" => &["Xbox"],

@@ -18,6 +18,7 @@ fn image(size: &str, id: &str) -> String {
 fn slug(platform: &str) -> Option<&'static str> {
     Some(match platform {
         "3DS" => "3ds",
+        "DS" => "nds",
         "Wii" => "wii",
         "Wii U" => "wiiu",
         "GameCube" => "ngc",
@@ -30,7 +31,7 @@ fn slug(platform: &str) -> Option<&'static str> {
         _ => return None,
     })
 }
-const SLUGS: [&str; 10] = ["3ds", "wii", "wiiu", "ngc", "switch", "switch-2", "ps2", "ps3", "xbox", "xbox360"];
+const SLUGS: [&str; 11] = ["3ds", "nds", "wii", "wiiu", "ngc", "switch", "switch-2", "ps2", "ps3", "xbox", "xbox360"];
 
 #[derive(Default)]
 pub struct Session {

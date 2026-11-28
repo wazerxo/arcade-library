@@ -7,6 +7,7 @@
     'Switch': { w: 105, h: 170, d: 11, plastic: '#d7121c', inside: '#bf0f18', media: 'cart', cart: { w: 21, h: 31, color: '#2b2b2d', x: .6, y: .1 }, label: 'NINTENDO SWITCH' },
     'Switch 2': { w: 105, h: 170, d: 11, plastic: '#d7121c', inside: '#bf0f18', media: 'cart', cart: { w: 21, h: 31, color: '#b3121f', x: .6, y: .1 }, label: 'NINTENDO SWITCH 2' },
     '3DS': { w: 137, h: 125, d: 14, plastic: '#eeeeee', inside: '#dedede', light: true, media: 'cart', cart: { w: 35, h: 33, color: '#8d9196', x: .58, y: .12 }, label: 'NINTENDO 3DS' },
+    'DS': { w: 137, h: 125, d: 14, plastic: '#1c1d21', inside: '#27282d', media: 'cart', cart: { w: 33, h: 35, color: '#62666c', x: .58, y: .12 }, label: 'NINTENDO DS' },
     'Wii U': { w: 135, h: 190, d: 14, plastic: '#1c8fd1', inside: '#177bb5', media: 'disc', disc: 120, label: 'Wii U' },
     'Wii': { w: 135, h: 190, d: 14, plastic: '#f2f2f2', inside: '#e2e2e2', light: true, media: 'disc', disc: 120, label: 'Wii' },
     'GameCube': { w: 136, h: 191, d: 14, plastic: '#1c1c1f', inside: '#26262a', media: 'disc', disc: 80, label: 'NINTENDO GAMECUBE' },

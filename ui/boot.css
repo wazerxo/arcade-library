@@ -98,3 +98,7 @@
 .boot-x360 { position: relative; width: 250px; height: 150px; border-radius: 14px 14px 14px 14px / 30px 30px 14px 14px; background: linear-gradient(160deg, #ffffff, #d7dcd5); box-shadow: 0 24px 50px rgba(0, 0, 0, .35), inset 0 0 0 1px rgba(0, 0, 0, .08); rotate: -6deg; }
 .boot-x360 i { position: absolute; right: 26px; top: 50%; width: 46px; height: 46px; translate: 0 -50%; border-radius: 50%; background: radial-gradient(circle, #f4f6f3 0 50%, #7bd64a 52% 66%, #e9ece8 68%); box-shadow: 0 0 16px rgba(120, 220, 70, .7); }
 .boot-x360 b { position: absolute; left: 26px; right: 90px; top: 50%; height: 4px; translate: 0 -50%; border-radius: 2px; background: #c9cec6; }
+/* DS: silver, with the silver two-screen handheld */
+.theme-nds { --bg1: #8c96a3; --bg2: #3d434c; --bg3: #111317; }
+.boot-3ds.silver i { background: #1b1c20; box-shadow: inset 0 0 0 16px #b9c0c8, inset 0 0 0 17px #6f767e; }
+.boot-3ds.silver b { background: linear-gradient(#dfe3e8, #aeb5bd); box-shadow: inset 0 0 0 40px #cfd4da, inset 0 0 0 41px #7c838b; }

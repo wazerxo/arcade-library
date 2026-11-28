@@ -15,14 +15,15 @@ use std::time::Duration;
 
 const LB_ZIP: &str = "https://gamesdb.launchbox-app.com/Metadata.zip";
 const LB_IMAGES: &str = "https://images.launchbox-app.com/";
-// 2: PlayStation 2 and 3, Xbox and Xbox 360 added
-const INDEX_VERSION: u32 = 2;
+// 2: PlayStation 2 and 3, Xbox and Xbox 360 added. 3: Nintendo DS
+const INDEX_VERSION: u32 = 3;
 const INDEX_DAYS: u64 = 60;
 
 /// LaunchBox platform names for each Arcade console.
 fn lb_platforms(platform: &str) -> &'static [&'static str] {
     match platform {
         "3DS" => &["Nintendo 3DS"],
+        "DS" => &["Nintendo DS"],
         "Switch" => &["Nintendo Switch"],
         "Switch 2" => &["Nintendo Switch 2", "Nintendo Switch"],
         "GameCube" => &["Nintendo GameCube"],
@@ -36,7 +37,7 @@ fn lb_platforms(platform: &str) -> &'static [&'static str] {
         _ => &[],
     }
 }
-const INDEXED: [&str; 10] = ["Nintendo 3DS", "Nintendo Switch", "Nintendo Switch 2", "Nintendo GameCube", "Nintendo Wii", "Nintendo Wii U", "Sony Playstation 2", "Sony Playstation 3", "Microsoft Xbox", "Microsoft Xbox 360"];
+const INDEXED: [&str; 11] = ["Nintendo 3DS", "Nintendo DS", "Nintendo Switch", "Nintendo Switch 2", "Nintendo GameCube", "Nintendo Wii", "Nintendo Wii U", "Sony Playstation 2", "Sony Playstation 3", "Microsoft Xbox", "Microsoft Xbox 360"];
 
 /// The LaunchBox image types kept, and the part of the case each one is.
 fn part_of(kind: &str) -> Option<(&'static str, bool)> {
@@ -355,27 +356,29 @@ fn tdb_regions(id: &str) -> Vec<&'static str> {
     v
 }
 
-/// GameCube / Wii scans from GameTDB by disc ID: the full printed sleeve and the disc.
-async fn from_gametdb(st: &AppState, id: &str) -> Option<Map<String, Value>> {
+/// GameTDB scans by game code: the full printed sleeve, and for GameCube / Wii the disc.
+/// `system` is "wii" (GameCube and Wii, PNG sleeves) or "ds" (DS game codes like ADAE, JPEG sleeves).
+async fn from_gametdb(st: &AppState, system: &str, id: &str) -> Option<Map<String, Value>> {
+    let ext = if system == "ds" { "jpg" } else { "png" };
     let dir = st.media_dir.join("case").join(format!("tdb-{id}"));
     let mut found = Map::new();
     'full: for r in tdb_regions(id) {
         for kind in ["coverfullHQ", "coverfull"] {
-            if let Some(u) = keep(st, &format!("https://art.gametdb.com/wii/{kind}/{r}/{id}.png"), &dir.join("full.png")).await {
+            if let Some(u) = keep(st, &format!("https://art.gametdb.com/{system}/{kind}/{r}/{id}.{ext}"), &dir.join(format!("full.{ext}"))).await {
                 found.set("full", u);
                 break 'full;
             }
         }
     }
     found.get("full")?;
-    for r in tdb_regions(id) {
+    for r in tdb_regions(id).into_iter().filter(|_| system == "wii") {
         if let Some(u) = keep(st, &format!("https://art.gametdb.com/wii/disc/{r}/{id}.png"), &dir.join("disc.png")).await {
             found.set("disc", u);
             break;
         }
     }
     found.set("source", "GameTDB");
-    found.set("sourceUrl", format!("https://www.gametdb.com/Wii/{id}"));
+    found.set("sourceUrl", format!("https://www.gametdb.com/{}/{id}", if system == "ds" { "DS" } else { "Wii" }));
     Some(found)
 }
 
@@ -421,22 +424,28 @@ pub async fn fetch(st: &Arc<AppState>, app: &tauri::AppHandle, title: &str) -> R
     let game = st.db().game(title).cloned().ok_or("Game not found in library.")?;
     let mut found = None;
     let mut disc_id = None;
-    if matches!(game.platform(), "GameCube" | "Wii" | "GameCube / Wii") {
+    let system = match game.platform() {
+        "GameCube" | "Wii" | "GameCube / Wii" => Some("wii"),
+        "DS" => Some("ds"),
+        _ => None,
+    };
+    if let Some(system) = system {
         let g = game.clone();
         disc_id = tauri::async_runtime::spawn_blocking(move || crate::playtime::game_id(&g)).await.ok().flatten();
         if let Some(id) = &disc_id {
             progress(app, title, "Looking on GameTDB", 0, 0);
-            found = from_gametdb(st, id).await;
+            found = from_gametdb(st, system, id).await;
         }
     }
     let prefer = own_region(&game, disc_id.as_deref());
     match &mut found {
         None => found = from_launchbox(st, app, &game, &["front", "back", "spine", "disc", "cart"], prefer).await?,
-        // GameTDB's disc pictures are only 160 px: use LaunchBox's when it has one.
+        // GameTDB's disc pictures are only 160 px and it has no DS cartridges: LaunchBox's, when it has one.
         Some(tdb) => {
-            if let Ok(Some(lb)) = from_launchbox(st, app, &game, &["disc"], prefer).await {
-                if let Some(disc) = lb.get("disc") {
-                    tdb.set("disc", disc.clone());
+            let part = if system == Some("ds") { "cart" } else { "disc" };
+            if let Ok(Some(lb)) = from_launchbox(st, app, &game, &[part], prefer).await {
+                if let Some(pic) = lb.get(part) {
+                    tdb.set(part, pic.clone());
                 }
             }
         }

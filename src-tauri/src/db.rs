@@ -16,6 +16,7 @@ pub fn default_emulators() -> Map<String, Value> {
         ("Switch", r"E:\emulator\eden\eden.exe"),
         ("Switch 2 · Fritchii", r"E:\emulator\fritchii\fritchii.exe"),
         ("Switch 2 · Lichii", r"E:\emulator\litchi\lichii.exe"),
+        ("DS", r"E:\emulator\melonds\melonDS.exe"),
         ("PS2", r"E:\emulator\PCSX2\pcsx2-qt.exe"),
         ("PS3", r"E:\emulator\rpcs3\rpcs3.exe"),
         ("Xbox", r"E:\emulator\xemu-lightgun-edition-windows-v4.0\xemu.exe"),

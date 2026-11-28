@@ -118,6 +118,158 @@ async fn for_azahar(st: &AppState, title_id: Option<&str>, name: &str) -> Result
     Ok(json!({ "source": "Azahar", "label": label, "level": level, "problems": [], "listedAs": entry["title"] }))
 }
 
+/// A big list kept in the cache folder, downloaded again when older than `max_age_ms` (or an old copy when offline).
+async fn cached_text(st: &AppState, file_name: &str, url: &str, max_age_ms: i64) -> Result<String, String> {
+    let file = st.cache_dir.join(file_name);
+    let age = std::fs::metadata(&file).and_then(|m| m.modified()).ok().and_then(|t| t.elapsed().ok()).map(|d| d.as_millis() as i64);
+    if age.is_some_and(|a| a < max_age_ms) {
+        if let Ok(text) = std::fs::read_to_string(&file) {
+            return Ok(text);
+        }
+    }
+    let host = url::Url::parse(url).ok().and_then(|u| u.host_str().map(String::from)).unwrap_or_default();
+    let fetched = async {
+        let res = st.http.get(url).header("User-Agent", USER_AGENT).send().await.map_err(|_| format!("couldn't reach {host}. The site may be down for a moment."))?;
+        if !res.status().is_success() {
+            return Err(format!("{host} answered with error {}.", res.status().as_u16()));
+        }
+        res.text().await.map_err(|e| e.to_string())
+    }
+    .await;
+    match fetched {
+        Ok(text) => {
+            let _ = std::fs::create_dir_all(&st.cache_dir);
+            let _ = std::fs::write(&file, &text);
+            Ok(text)
+        }
+        Err(e) => std::fs::read_to_string(&file).map_err(|_| e),
+    }
+}
+
+/// PCSX2's game database (GameIndex.yaml in its source code): every PS2 release with its serial and a rating
+/// from 0 (unknown) to 6 (perfect). By the disc's serial, or by name when the serial can't be read.
+async fn for_pcsx2(st: &AppState, serial: Option<&str>, name: &str) -> Result<Value, String> {
+    const URL: &str = "https://raw.githubusercontent.com/PCSX2/pcsx2/master/bin/resources/GameIndex.yaml";
+    let text = cached_text(st, "pcsx2-gameindex.yaml", URL, 7 * DAY_MS).await?;
+    // Entries are "SLUS-20946:" at the start of a line, then indented "name:" and "compat:" lines.
+    let mut entries: Vec<(String, String, i64)> = Vec::new();
+    for line in text.lines() {
+        if !line.starts_with([' ', '#', '\t']) && line.ends_with(':') && line.len() > 1 {
+            entries.push((line.trim_end_matches(':').to_string(), String::new(), 0));
+        } else if let Some(e) = entries.last_mut() {
+            let l = line.trim();
+            if let Some(n) = l.strip_prefix("name:") {
+                if e.1.is_empty() {
+                    e.1 = n.trim().trim_matches('"').to_string();
+                }
+            } else if let Some(c) = l.strip_prefix("compat:") {
+                e.2 = c.trim().parse().unwrap_or(0);
+            }
+        }
+    }
+    let wanted = serial.map(str::to_uppercase);
+    let entry = wanted.as_ref().and_then(|s| entries.iter().find(|e| &e.0 == s)).or_else(|| {
+        // By name: the closest title, and among its releases the best-rated one
+        let scored = entries.iter().map(|e| (similarity(name, &e.1), e)).filter(|(s, _)| *s >= 0.85);
+        scored.max_by(|a, b| a.0.total_cmp(&b.0).then(a.1 .2.cmp(&b.1 .2))).map(|(_, e)| e)
+    });
+    let Some((serial, listed, compat)) = entry else {
+        return Ok(json!({ "source": "PCSX2", "label": "Not in the list", "level": "unknown", "problems": [], "url": "https://pcsx2.net/compat" }));
+    };
+    let (label, level) = match compat {
+        6 => ("Perfect", "great"),
+        5 => ("Playable", "great"),
+        4 => ("In-game", "okay"),
+        3 => ("Menus only", "bad"),
+        2 => ("Intro only", "bad"),
+        1 => ("Won't boot", "broken"),
+        _ => ("Not tested yet", "unknown"),
+    };
+    Ok(json!({
+        "source": "PCSX2", "label": label, "level": level, "problems": [], "listedAs": listed,
+        "summary": format!("Disc {serial} in PCSX2's game database"),
+        "url": "https://pcsx2.net/compat",
+    }))
+}
+
+/// xemu's compatibility reports (reports.xemu.app), found by the title ID in the disc's default.xbe.
+async fn for_xemu(st: &AppState, title_id: Option<&str>) -> Result<Value, String> {
+    let Some(hex) = title_id else {
+        return Ok(json!({ "source": "xemu", "label": "Unknown", "level": "unknown", "problems": [], "summary": "Its title ID couldn't be read from the game file, which xemu's reports are filed under.", "url": "https://xemu.app/#compatibility" }));
+    };
+    let id = i64::from_str_radix(hex, 16).map_err(|e| e.to_string())?;
+    let text = cached_text(st, "xemu-reports.json", "https://reports.xemu.app/compatibility", DAY_MS).await?;
+    let reports: Value = serde_json::from_str(&text).map_err(|e| format!("xemu's reports couldn't be read ({e})."))?;
+    let mut mine: Vec<&Value> = reports.as_array().into_iter().flatten().filter(|r| as_int(&r["xbe_cert_title_id"]) == Some(id)).collect();
+    let url = format!("https://xemu.app/titles/{}/", hex.to_lowercase());
+    if mine.is_empty() {
+        return Ok(json!({ "source": "xemu", "label": "Not tested yet", "level": "unknown", "problems": [], "url": url }));
+    }
+    // The newest report says how it runs today.
+    mine.sort_by_key(|r| as_int(&r["created_at"]).unwrap_or(0));
+    let last = mine[mine.len() - 1];
+    let (label, level) = match last["compat_rating"].as_str().unwrap_or("") {
+        "Perfect" => ("Perfect", "great"),
+        "Playable" => ("Playable", "great"),
+        "Starts" => ("Starts", "okay"),
+        "Intro" => ("Intro only", "bad"),
+        "Broken" => ("Won't boot", "broken"),
+        _ => ("Not tested yet", "unknown"),
+    };
+    let when = as_int(&last["created_at"]).and_then(|t| chrono::DateTime::from_timestamp(t, 0)).map(|d| d.format("%B %-d, %Y").to_string()).unwrap_or_default();
+    let note = last["compat_comments"].as_str().map(str::trim).filter(|c| !c.is_empty()).map(|c| take_chars(c, 220));
+    Ok(json!({
+        "source": "xemu", "label": label, "level": level, "problems": [],
+        "summary": format!(
+            "{} report{} · newest with xemu {}{}",
+            mine.len(),
+            if mine.len() == 1 { "" } else { "s" },
+            js_string(&last["xemu_version"]),
+            if when.is_empty() { String::new() } else { format!(", {when}") }
+        ),
+        "best": note,
+        "url": url,
+    }))
+}
+
+/// Xenia's compatibility tracker: one GitHub issue per game ("4D5307E6 - Halo 3") labelled with how far it gets.
+async fn for_xenia(st: &AppState, name: &str) -> Result<Value, String> {
+    let q = format!("repo:xenia-project/game-compatibility \"{}\" in:title is:issue", name.replace('"', ""));
+    let data = get_json(st, &format!("https://api.github.com/search/issues?q={}&per_page=20", enc(&q))).await?;
+    let items = data["items"].as_array().cloned().unwrap_or_default();
+    let best = items
+        .iter()
+        .map(|i| {
+            let title = i["title"].as_str().unwrap_or("");
+            let listed = title.split_once(" - ").map(|(_, n)| n).unwrap_or(title).trim().to_string();
+            (similarity(name, &listed), listed, i)
+        })
+        .filter(|(s, _, _)| *s >= 0.8)
+        .max_by(|a, b| a.0.total_cmp(&b.0));
+    let Some((_, listed, issue)) = best else {
+        return Ok(json!({ "source": "Xenia", "label": "Not in the list", "level": "unknown", "problems": [], "url": "https://github.com/xenia-project/game-compatibility/issues" }));
+    };
+    let labels: Vec<String> = issue["labels"].as_array().into_iter().flatten().filter_map(|l| l["name"].as_str().map(String::from)).collect();
+    let state = labels.iter().find_map(|l| l.strip_prefix("state-")).unwrap_or("");
+    let (label, level) = match state {
+        "playable" => ("Playable", "great"),
+        "gameplay" => ("Gameplay", "okay"),
+        "menus" => ("Menus only", "bad"),
+        "intro" => ("Intro only", "bad"),
+        "load" => ("Loads only", "bad"),
+        "crash" => ("Crashes", "broken"),
+        "nothing" => ("Won't boot", "broken"),
+        _ => ("Not tested yet", "unknown"),
+    };
+    // The other labels name what goes wrong: "gpu-drawing-corrupt" -> "gpu drawing corrupt"
+    let issues: Vec<String> = labels.iter().filter(|l| !l.starts_with("state-") && !l.starts_with("tech-") && !l.starts_with("marketplace-")).take(5).map(|l| l.replace('-', " ")).collect();
+    Ok(json!({
+        "source": "Xenia", "label": label, "level": level, "problems": [], "listedAs": listed,
+        "summary": if issues.is_empty() { Value::Null } else { Value::String(format!("Noted: {}", issues.join(", "))) },
+        "url": issue["html_url"],
+    }))
+}
+
 /// RPCS3's compatibility list (rpcs3.net), by PS3 title ID ("BLUS30443") or, without one, by name.
 async fn for_rpcs3(st: &AppState, title_id: Option<&str>, name: &str) -> Result<Value, String> {
     let id = title_id.unwrap_or("").to_uppercase();
@@ -309,6 +461,9 @@ pub async fn lookup(st: &AppState, platform: &str, game_id: Option<&str>, name: 
         "GameCube" | "Wii" if game_id.is_some() => Some(for_dolphin(st, game_id.unwrap()).await?),
         "Wii U" if !name.is_empty() => Some(for_cemu(st, name).await?),
         "PS3" if game_id.is_some() || !name.is_empty() => Some(for_rpcs3(st, game_id, name).await?),
+        "PS2" if game_id.is_some() || !name.is_empty() => Some(for_pcsx2(st, game_id, name).await?),
+        "Xbox" => Some(for_xemu(st, game_id).await?),
+        "Xbox 360" if !name.is_empty() => Some(for_xenia(st, name).await?),
         _ => None,
     })
 }

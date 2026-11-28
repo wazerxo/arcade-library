@@ -85,6 +85,6 @@ Box scans and manual downloads are in the Rust version only; the Electron versio
 
 ## How it runs
 
-Each game page shows how well the game runs, from the emulator projects' public compatibility data: Azahar's compatibility list for 3DS, the Dolphin wiki for GameCube and Wii (rating, known problems, latest test report) and the Cemu wiki for Wii U, and [Lichii's community reports](https://lichii.zortos.me) for Switch 2. Results are saved and rechecked weekly. Eden has no public compatibility list, so Switch games only show your own rating.
+Each game page shows how well the game runs, from the emulator projects' public compatibility data: Azahar's compatibility list for 3DS, the Dolphin wiki for GameCube and Wii (rating, known problems, latest test report) and the Cemu wiki for Wii U, [Lichii's community reports](https://lichii.zortos.me) for Switch 2, PCSX2's game database for PS2 (by the disc serial read from the ISO, or the name), RPCS3's compatibility list for PS3, xemu's compatibility reports for Xbox (by the title ID read from the disc image) and Xenia's compatibility tracker for Xbox 360. Results are saved and rechecked weekly. Eden (Switch) and melonDS (DS) have no public compatibility list, so those games only show your own rating.
 
 Arcade never downloads game files. Game scanning and launching use files already on this PC.
