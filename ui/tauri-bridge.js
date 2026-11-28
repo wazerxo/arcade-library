@@ -44,8 +44,8 @@
     // No browser menu (Back, Reload, Inspect…) on right-click, except in text fields for copy and paste.
     document.addEventListener('contextmenu', e => { if (!e.target.closest?.('input, textarea')) e.preventDefault(); });
   }
-  // app.js first, then inspect.js, which builds on it.
-  for (const src of ['app.js', 'inspect.js', 'boot.js', 'selects.js', 'update.js']) {
+  // stats.js (used by app.js), app.js, then inspect.js, which builds on it.
+  for (const src of ['stats.js', 'app.js', 'inspect.js', 'boot.js', 'selects.js', 'update.js']) {
     const script = document.createElement('script');
     script.src = src;
     script.async = false;

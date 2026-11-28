@@ -380,7 +380,7 @@ pub fn launch(app: &AppHandle, st: &Arc<AppState>, title: &str, choice: Option<&
             g.set("lastPlayed", now);
             let mut sessions: Vec<Value> = g.get("sessions").and_then(Value::as_array).cloned().unwrap_or_default();
             sessions.push(json!({ "start": iso(started_at), "seconds": elapsed, "emulator": emulator }));
-            let skip = sessions.len().saturating_sub(100);
+            let skip = sessions.len().saturating_sub(5000);
             g.set("sessions", Value::Array(sessions.split_off(skip)));
             let game_title = g.title().to_string();
             db.bump_recent(&game_title);
