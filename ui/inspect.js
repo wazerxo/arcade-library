@@ -331,7 +331,7 @@
   }
 
   async function openPick(query) {
-    if (!canFindManuals()) { say('Manuals can be downloaded in the Rust version of Arcade.', true); return; }
+    if (!canFindManuals()) { say('Manuals can\'t be downloaded here.', true); return; }
     setMode('pick');
     const input = el('inspect-pick-query');
     input.value = query || g.info?.name || g.title;

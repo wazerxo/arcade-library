@@ -2,7 +2,7 @@
 // to install it; Arcade downloads it, checks it was signed with Arcade's key, installs it and restarts.
 // Settings shows the version and has a Check for updates button.
 (() => {
-  if (!window.arcade?.updateCheck) return; // the Electron version has no updater
+  if (!window.arcade?.updateCheck) return;
 
   const banner = document.createElement('div');
   banner.className = 'update-banner hidden';

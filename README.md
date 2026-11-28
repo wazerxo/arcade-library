@@ -16,56 +16,26 @@ powershell -ExecutionPolicy Bypass -File scripts\release.ps1 -Version 0.2.1 -Not
 
 This sets the version, builds a signed installer, and publishes a GitHub release with it and `latest.json`, which installed copies read to find the update. It needs the signing key at `%USERPROFILE%\.tauri\arcade-updater.key` (keep a backup: without it, installed copies can never be updated again) and the GitHub CLI logged in (`gh auth login`). Leave out `-Publish` to only build the files into `release\`.
 
-## Two versions
+## Building it yourself
 
-Arcade is being moved from Electron to Rust ([Tauri](https://tauri.app)). Both versions share the interface in `ui\`:
-
-- **Rust version** (`src-tauri\`): the Rust side replaces everything in `electron\`. The page runs in Windows' built-in WebView2 instead of a bundled copy of Chromium, so the installer is much smaller.
-- **Electron version** (`electron\`): kept working until the Rust version has replaced it.
-
-The first time the Rust version starts, it copies the Electron version's library, playtime, images and saved keys into its own folder (`%APPDATA%\com.arcade.library`). The Electron version's data is left as it was. After that the two versions keep separate libraries.
-
-## Rust version
-
-Needs [Rust](https://rustup.rs) with the Microsoft C++ Build Tools, and Node.js for the Tauri command-line tool. Open PowerShell in this folder and run:
-
-```powershell
-npm install
-npm run rust
-```
-
-To build a Windows installer:
-
-```powershell
-npm run rust:dist
-```
-
-The installer is written to `src-tauri\target\release\bundle\nsis\`.
-
-To run the Rust tests:
-
-```powershell
-cargo test --manifest-path src-tauri\Cargo.toml
-```
-
-## Electron version
-
-Run `dist\Arcade Library Setup 0.1.0.exe` to install it. The app and its Electron runtime are included in the installer.
-
-For development, use **Node.js 22.12 or later** on Windows, open PowerShell in this folder, and run:
+Arcade is a [Tauri](https://tauri.app) app: the interface in `ui\` runs in Windows' built-in WebView2, and the Rust side is in `src-tauri\`. It needs [Rust](https://rustup.rs) with the Microsoft C++ Build Tools, and Node.js for the Tauri command-line tool. Open PowerShell in this folder and run:
 
 ```powershell
 npm install
 npm start
 ```
 
-To build a Windows installer:
+To build a Windows installer (written to `src-tauri\target\release\bundle\nsis\`):
 
 ```powershell
 npm run dist
 ```
 
-The installer is written to `dist\`.
+To run the tests:
+
+```powershell
+cargo test --manifest-path src-tauri\Cargo.toml
+```
 
 ## Included setup
 
@@ -73,7 +43,7 @@ The installer is written to `dist\`.
 - Uses Azahar, Dolphin, Cemu, Eden, Fritchii, Lichii, and RetroArch paths found on this PC. BoxShelf is not configured as an emulator.
 - Prompts for Fritchii or Lichii when launching Switch 2 games.
 - Reads the playtime each emulator records itself: Azahar (3DS), Dolphin (GameCube, Wii), Cemu (Wii U) and Eden, Fritchii and Lichii (Switch, Switch 2). Games are matched by the title or disc ID in the ROM file, so games started directly in an emulator count too. Fritchii and Lichii start from a copy of Eden's data, so when several emulators know a game, the largest playtime is used.
-- Also times games launched through Arcade until the emulator closes, and shows the higher of the two totals. If you close Arcade while a game is running, it stays open in the background until the emulator closes, so that session is still saved. Library data is saved in the per-user application data folder (`%APPDATA%\com.arcade.library` for the Rust version).
+- Also times games launched through Arcade until the emulator closes, and shows the higher of the two totals. If you close Arcade while a game is running, it stays open in the background until the emulator closes, so that session is still saved. Library data is saved in the per-user application data folder (`%APPDATA%\com.arcade.library`).
 
 Emulator paths can be changed in **Settings**. RetroArch also needs a core DLL selected there; the current RetroArch `cores` folder was empty when checked. The Wii ROM folder is currently empty, so no Wii games will appear until files are added. Azahar was found at `C:\Program Files\Azahar\azahar.exe`.
 
@@ -94,8 +64,6 @@ Pressing Play shows a short launch screen in the console's colours, with the gam
 - Box scans (front, back, spine, disc or cartridge) come from [GameTDB](https://www.gametdb.com) for GameCube and Wii, picked by the disc ID in the game file, and from the [LaunchBox Games Database](https://gamesdb.launchbox-app.com) for everything else. The first lookup downloads LaunchBox's game list once (about 110 MB, refreshed every 60 days) and keeps a small index of it. Scans from your copy's region are preferred.
 - Manuals come from the [Internet Archive](https://archive.org). Press **M**, pick an upload, and its pages download in the background while you read. Most Switch games came without a paper manual.
 - Games without scans get a case drawn from their cover, screenshots and description.
-
-Box scans and manual downloads are in the Rust version only; the Electron version shows the drawn case.
 
 ## How it runs
 

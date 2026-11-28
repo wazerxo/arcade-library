@@ -1,5 +1,4 @@
-// In the Rust (Tauri) app, gives the page the same window.arcade API that electron/preload.cjs
-// gives it in Electron, then starts app.js. In Electron, window.arcade already exists.
+// Gives the page its window.arcade API, backed by the Rust side's commands, then starts app.js.
 (async () => {
   const tauri = window.__TAURI__;
   if (tauri && !window.arcade) {

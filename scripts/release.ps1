@@ -64,7 +64,11 @@ Write-Host "Release files are in $out"
 # 4. Publish: a GitHub release tagged vX.Y.Z on the current commit, marked as the latest
 if ($Publish) {
   $branch = git rev-parse --abbrev-ref HEAD
+  git add src-tauri/tauri.conf.json src-tauri/Cargo.toml src-tauri/Cargo.lock package.json package-lock.json
+  git diff --cached --quiet
+  if ($LASTEXITCODE) { git commit -q -m "Arcade $Version" }
   git push --ipv4 origin $branch
+  if ($LASTEXITCODE) { throw "Pushing $branch failed" }
   $notesText = if ($Notes) { $Notes } else { "Arcade $Version" }
   gh release create "v$Version" (Join-Path $out $name) (Join-Path $out 'latest.json') --repo $Repo --target $branch --title "Arcade $Version" --notes $notesText --latest
   if ($LASTEXITCODE) { throw "Publishing failed" }
