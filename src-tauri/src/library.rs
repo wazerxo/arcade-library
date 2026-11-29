@@ -208,6 +208,9 @@ pub fn scan_roms(st: &AppState, db: &mut Db) -> Vec<Game> {
             found.push(new_game(title, platform, file));
         });
     }
+    // Skip games removed from the library with their files kept.
+    let removed: HashSet<String> = removed_paths(db).into_iter().collect();
+    found.retain(|g| g.path().is_none_or(|p| !removed.contains(&path_key(p))));
     // Keep what was saved about games that were already in the library.
     let old_by_path: HashMap<String, &Game> = db.games.iter().filter_map(|g| Some((path_key(g.path()?), g))).collect();
     let mut result: Vec<Game> = found
@@ -409,6 +412,123 @@ pub fn launch(app: &AppHandle, st: &Arc<AppState>, title: &str, choice: Option<&
     Ok(json!({ "started": true, "pid": pid, "emulator": key }))
 }
 
+/// What deleting a game removes: its folder for a folder game (Wii U, PS3, Xbox 360), a .cue with the
+/// .bin files it lists, or else its one file. A folder must be inside the ROM folder, one level below a
+/// console's folder or deeper, so a console's folder or anything outside can never be removed.
+pub fn delete_targets(path: &Path, root: &Path) -> Result<Vec<PathBuf>, String> {
+    let name = path.file_name().map(|n| n.to_string_lossy().to_lowercase()).unwrap_or_default();
+    let parent = path.parent().and_then(|p| p.file_name()).map(|n| n.to_string_lossy().to_lowercase()).unwrap_or_default();
+    let folder = if path.is_dir() {
+        Some(path.to_path_buf())
+    } else if name == "default.xex" {
+        path.parent().map(Path::to_path_buf)
+    } else if ext_of(path).is_empty() && parent == "00007000" {
+        path.ancestors().nth(3).map(Path::to_path_buf)
+    } else {
+        None
+    };
+    if let Some(dir) = folder {
+        let inside = !root.as_os_str().is_empty() && path_key(&dir.to_string_lossy()).starts_with(&(path_key(&root.to_string_lossy()).trim_end_matches(['\\', '/']).to_string() + "\\"));
+        let depth = dir.strip_prefix(root).map(|r| r.components().count()).unwrap_or(0);
+        if !inside || depth < 2 {
+            return Err("This game's folder is outside your game folder, so Arcade won't delete it. Use Show in folder to delete it yourself.".into());
+        }
+        return Ok(vec![dir]);
+    }
+    let mut out = vec![path.to_path_buf()];
+    if ext_of(path) == ".cue" {
+        let dir = path.parent().unwrap_or(Path::new(""));
+        for line in fs::read_to_string(path).unwrap_or_default().lines() {
+            let line = line.trim();
+            if !line.to_uppercase().starts_with("FILE ") {
+                continue;
+            }
+            let rest = line[5..].trim();
+            let file = if let Some(q) = rest.strip_prefix('"') { q.split('"').next().unwrap_or("") } else { rest.split_whitespace().next().unwrap_or("") };
+            let bin = dir.join(file);
+            // Only a plain file name next to the .cue
+            if !file.is_empty() && Path::new(file).file_name() == Some(std::ffi::OsStr::new(file)) && bin.is_file() && !out.contains(&bin) {
+                out.push(bin);
+            }
+        }
+    }
+    Ok(out)
+}
+
+/// Sends files and folders to the Recycle Bin. Windows asks first when one is too big for it.
+
+pub fn recycle(paths: &[PathBuf], hwnd: isize) -> Result<(), String> {
+    use std::os::windows::ffi::OsStrExt;
+    use windows_sys::Win32::UI::Shell::{SHFileOperationW, FOF_ALLOWUNDO, FOF_NOCONFIRMATION, FOF_NOERRORUI, FOF_SILENT, FOF_WANTNUKEWARNING, FO_DELETE, SHFILEOPSTRUCTW};
+    let mut from: Vec<u16> = Vec::new();
+    for p in paths {
+        from.extend(p.as_os_str().encode_wide());
+        from.push(0);
+    }
+    from.push(0);
+    let mut op = SHFILEOPSTRUCTW {
+        hwnd: hwnd as _,
+        wFunc: FO_DELETE,
+        pFrom: from.as_ptr(),
+        pTo: std::ptr::null(),
+        fFlags: (FOF_ALLOWUNDO | FOF_NOCONFIRMATION | FOF_SILENT | FOF_NOERRORUI | FOF_WANTNUKEWARNING) as _,
+        fAnyOperationsAborted: 0,
+        hNameMappings: std::ptr::null_mut(),
+        lpszProgressTitle: std::ptr::null(),
+    };
+    let code = unsafe { SHFileOperationW(&mut op) };
+    if paths.iter().any(|p| p.exists()) {
+        return Err(if op.fAnyOperationsAborted != 0 {
+            "Nothing was deleted.".into()
+        } else {
+            format!("The game could not be deleted (error {code}). Close its emulator if it's running and try again.")
+        });
+    }
+    Ok(())
+}
+
+/// Deletes a game's files (to the Recycle Bin) and takes it out of the library.
+/// Takes a game out of the library and returns how many removed games scans now skip. With delete_files
+/// its files go to the Recycle Bin; without, they stay and later scans skip the game until it's brought back.
+pub fn delete_game(st: &AppState, title: &str, delete_files: bool, hwnd: isize) -> Result<usize, String> {
+    let (path, root) = {
+        let db = st.db();
+        let game = db.game(title).ok_or("This game is not in your library.")?;
+        (game.path().map(PathBuf::from), PathBuf::from(db.rom_root()))
+    };
+    if !delete_files {
+        let mut db = st.db();
+        let mut list = removed_paths(&db);
+        if let Some(p) = &path {
+            list.push(path_key(&p.to_string_lossy()));
+        }
+        db.extra.insert("removedGames".into(), json!(list));
+        db.games.retain(|g| g.title() != title);
+        db.recent.retain(|t| t != title);
+        st.write(&db);
+        return Ok(list.len());
+    }
+    if let Some(path) = path.filter(|p| p.exists()) {
+        let targets = delete_targets(&path, &root)?;
+        recycle(&targets, hwnd)?;
+        // A game kept in its own folder: remove that folder too once it's empty.
+        if let Some(dir) = path.parent().filter(|d| d.strip_prefix(&root).is_ok_and(|r| r.components().count() >= 2)) {
+            let _ = fs::remove_dir(dir);
+        }
+    }
+    let mut db = st.db();
+    db.games.retain(|g| g.title() != title);
+    db.recent.retain(|t| t != title);
+    st.write(&db);
+    Ok(removed_paths(&db).len())
+}
+
+/// The games removed from the library while their files were kept, which scans skip.
+pub fn removed_paths(db: &Db) -> Vec<String> {
+    db.extra.get("removedGames").and_then(Value::as_array).map(|a| a.iter().filter_map(|v| v.as_str().map(String::from)).collect()).unwrap_or_default()
+}
+
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -457,5 +577,25 @@ mod tests {
         assert_eq!(emulator_name(r"E:\emulator\PCSX2\pcsx2-qt.exe"), "PCSX2");
         assert_eq!(emulator_name(r"E:\x\Xenia Canary\xenia_canary.exe"), "Xenia");
         let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn delete_targets_stay_inside() {
+        let root = std::env::temp_dir().join(format!("arcade-del-test-{}", std::process::id()));
+        let ps2 = root.join("ps2");
+        let wiiu = root.join("wiiu").join("Mario Kart 8");
+        fs::create_dir_all(&ps2).unwrap();
+        fs::create_dir_all(wiiu.join("code")).unwrap();
+        fs::write(ps2.join("Game.cue"), "FILE \"Game (Track 1).bin\" BINARY\r\nFILE \"..\\other.bin\" BINARY\r\n").unwrap();
+        fs::write(ps2.join("Game (Track 1).bin"), b"x").unwrap();
+        fs::write(ps2.join("Solo.iso"), b"x").unwrap();
+        assert_eq!(delete_targets(&ps2.join("Game.cue"), &root).unwrap(), vec![ps2.join("Game.cue"), ps2.join("Game (Track 1).bin")]);
+        assert_eq!(delete_targets(&ps2.join("Solo.iso"), &root).unwrap(), vec![ps2.join("Solo.iso")]);
+        assert_eq!(delete_targets(&wiiu, &root).unwrap(), vec![wiiu.clone()]);
+        // A console's own folder, or a folder outside the ROM folder, is never removed.
+        assert!(delete_targets(&ps2, &root).is_err());
+        assert!(delete_targets(&wiiu, &root.join("ps2")).is_err());
+        assert!(delete_targets(&wiiu, Path::new("")).is_err());
+        let _ = fs::remove_dir_all(&root);
     }
 }

@@ -106,7 +106,7 @@ async fn initial_data(st: St<'_>) -> Res<Value> {
         }
         json!({
             "games": db.games, "favorites": db.favorites, "recent": db.recent,
-            "collections": db.collections, "settings": db.settings, "igdb": igdb::status(&db),
+            "collections": db.collections, "settings": db.settings, "igdb": igdb::status(&db), "removed": library::removed_paths(&db).len(),
         })
     })
     .await
@@ -230,6 +230,32 @@ async fn show_in_folder(st: St<'_>, title: String) -> Res<bool> {
         Some(p) => Ok(tauri_plugin_opener::reveal_item_in_dir(p).is_ok()),
         None => Ok(false),
     }
+}
+
+/// Sends a game's files to the Recycle Bin and takes it out of the library.
+#[tauri::command]
+async fn delete_game(window: tauri::WebviewWindow, st: St<'_>, title: String, delete_files: bool) -> Res<usize> {
+    let hwnd = window.hwnd().map(|h| h.0 as isize).unwrap_or(0);
+    blocking(&st, move |st| library::delete_game(st, &title, delete_files, hwnd)).await?
+}
+
+/// Brings back the games removed with their files kept, then scans.
+#[tauri::command]
+async fn restore_removed(st: St<'_>) -> Res<Value> {
+    blocking(&st, |st| {
+        let mut db = st.db();
+        db.extra.remove("removedGames");
+        json!(library::scan_roms(st, &mut db))
+    })
+    .await
+}
+
+/// F11: full screen on and off.
+#[tauri::command]
+async fn toggle_fullscreen(window: tauri::WebviewWindow) -> Res<bool> {
+    let on = !window.is_fullscreen().map_err(|e| e.to_string())?;
+    window.set_fullscreen(on).map_err(|e| e.to_string())?;
+    Ok(on)
 }
 
 #[tauri::command]
@@ -568,6 +594,9 @@ fn main() {
             save_library,
             game_details,
             show_in_folder,
+            delete_game,
+            toggle_fullscreen,
+            restore_removed,
             launch,
             igdb_set_keys,
             sgdb_set_key,

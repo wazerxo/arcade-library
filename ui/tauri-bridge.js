@@ -19,6 +19,8 @@
       saveLibrary: data => { invoke('save_library', { data }).catch(console.error); },
       gameDetails: title => invoke('game_details', { title }),
       showInFolder: title => invoke('show_in_folder', { title }),
+      deleteGame: (title, deleteFiles) => invoke('delete_game', { title, deleteFiles: !!deleteFiles }),
+      restoreRemoved: () => invoke('restore_removed'),
       igdbSetKeys: keys => invoke('igdb_set_keys', { clientId: keys?.clientId ?? '', clientSecret: keys?.clientSecret ?? '' }),
       igdbFetch: options => invoke('igdb_fetch', { onlyMissing: options?.onlyMissing ?? true }),
       igdbCandidates: (query, title) => invoke('igdb_candidates', { query, title }),
@@ -42,6 +44,8 @@
       appVersion: () => tauri.app.getVersion()
     };
     // No browser menu (Back, Reload, Inspect…) on right-click, except in text fields for copy and paste.
+    // F11 turns full screen on and off.
+    addEventListener('keydown', e => { if (e.key === 'F11') { e.preventDefault(); invoke('toggle_fullscreen').catch(console.error); } });
     document.addEventListener('contextmenu', e => { if (!e.target.closest?.('input, textarea')) e.preventDefault(); });
   }
   // consoles.js and stats.js (used by app.js), app.js, then inspect.js, which builds on it.

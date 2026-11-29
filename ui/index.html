@@ -47,7 +47,7 @@
         <h1>Settings</h1>
         <p class="stats-intro">Arcade keeps your library and playtime locally on this PC.</p>
         <div class="settings-card"><div class="settings-card-head"><div><h2>Game folders</h2><p>Scan the folders where your games are stored.</p></div><button id="scan-games" class="primary">SCAN FOR GAMES</button></div>
-          <label class="settings-field">ROM ROOT FOLDER<div class="path-picker"><input id="rom-root" placeholder="Choose the folder that holds your games"><button type="button" id="browse-rom-root">BROWSE</button></div></label><p id="scan-status" class="settings-note">Arcade scans the console subfolders inside it.</p></div>
+          <label class="settings-field">ROM ROOT FOLDER<div class="path-picker"><input id="rom-root" placeholder="Choose the folder that holds your games"><button type="button" id="browse-rom-root">BROWSE</button></div></label><p id="scan-status" class="settings-note">Arcade scans the console subfolders inside it.</p><p id="removed-note" class="settings-note hidden"><span></span> <button type="button" class="quiet" id="restore-removed">BRING THEM BACK</button></p></div>
         <div class="settings-card" id="igdb-card"><div class="settings-card-head"><div><h2>Game info and art</h2><p>Covers, screenshots and descriptions from IGDB, and wide banners from SteamGridDB, using your own free keys.</p></div><button id="igdb-fetch" class="primary">GET GAME INFO</button></div>
           <ol class="igdb-steps">
             <li>Sign in at <button type="button" class="link-button" data-external="https://dev.twitch.tv/console">dev.twitch.tv/console</button> with your Twitch account. Two-factor authentication has to be turned on.</li>
@@ -134,6 +134,14 @@
     </form>
   </dialog>
   <dialog id="shot-dialog" class="shot-dialog"><div class="shot-frame"><img id="shot-image" alt=""><button type="button" class="shot-arrow prev" id="shot-prev" aria-label="Previous screenshot">‹</button><button type="button" class="shot-arrow next" id="shot-next" aria-label="Next screenshot">›</button><span class="shot-count" id="shot-count"></span></div><div class="shot-strip" id="shot-strip"></div></dialog>
+  <dialog id="remove-dialog" class="remove-dialog">
+    <form id="remove-form" method="dialog">
+      <div class="dialog-top"><div><span class="eyebrow">DELETE GAME</span><h2 id="remove-title"></h2></div><button type="button" class="icon-button" id="close-remove">✕</button></div>
+      <p class="remove-text">It leaves your library, with its playtime.</p>
+      <label class="remove-files"><input type="checkbox" id="remove-files"><span>Also delete the game's files<small>They go to the Recycle Bin.</small></span></label>
+      <div class="dialog-actions"><button type="button" class="quiet" id="cancel-remove">CANCEL</button><button class="primary danger" id="confirm-remove">REMOVE</button></div>
+    </form>
+  </dialog>
   <div id="context-menu" class="context-menu hidden"></div>
   <script src="tauri-bridge.js"></script>
 </body>

@@ -34,6 +34,8 @@ Then, in Arcade’s **Settings**:
 
 Arcade doesn’t include any emulators or games.
 
+To take a game out, right-click it and choose **Delete game**. Tick **Also delete the game's files** to send them to the Recycle Bin; otherwise the files stay and scans skip the game until you press **Bring them back** in Settings. **F11** switches full screen on and off.
+
 ## Playtime
 
 - The library and the Stats page each have a Consoles menu to show or hide consoles; each remembers its own choice.
