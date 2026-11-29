@@ -1,6 +1,6 @@
 // Updates: a few seconds after Arcade opens it asks GitHub whether a newer version is out. If so, a banner offers
 // to install it; Arcade downloads it, checks it was signed with Arcade's key, installs it and restarts.
-// Settings shows the version and has a Check for updates button.
+// Settings shows the version and has a Check for updates button. "What's new" shows the release's patch notes.
 (() => {
   if (!window.arcade?.updateCheck) return;
 
@@ -20,6 +20,51 @@
   const $u = id => document.getElementById(id);
 
   let found = null, installing = false;
+  // Patch notes: "What's new" opens them in a window. They are also kept when an update is installed, and shown
+  // once when the new version first opens. Notes are plain text: "## " starts a heading, "- " a bullet.
+  const notesDialog = document.createElement('dialog');
+  notesDialog.className = 'notes-dialog';
+  notesDialog.innerHTML = `<div class="dialog-top"><div><span class="eyebrow" id="notes-eyebrow">WHAT'S NEW</span><h2 id="notes-title"></h2></div><button type="button" class="icon-button" id="notes-close">✕</button></div>
+    <div class="notes-body" id="notes-body"></div>
+    <div class="dialog-actions" id="notes-actions"></div>`;
+  document.body.appendChild(notesDialog);
+  function notesHTML(text) {
+    const out = [];
+    let list = false;
+    for (const raw of String(text || '').replace(/\r/g, '').split('\n')) {
+      const line = raw.trim();
+      const bullet = /^[-*•]\s+/.test(line);
+      if (list && !bullet) { out.push('</ul>'); list = false; }
+      if (!line) continue;
+      if (bullet) { if (!list) { out.push('<ul>'); list = true; } out.push(`<li>${esc(line.replace(/^[-*•]\s+/, ''))}</li>`); }
+      else if (/^#{1,3}\s+/.test(line)) out.push(`<h3>${esc(line.replace(/^#{1,3}\s+/, ''))}</h3>`);
+      else out.push(`<p>${esc(line)}</p>`);
+    }
+    if (list) out.push('</ul>');
+    return out.join('') || '<p>No notes for this version.</p>';
+  }
+  function showNotes(version, notes, installed) {
+    $u('notes-eyebrow').textContent = installed ? 'UPDATED' : "WHAT'S NEW";
+    $u('notes-title').textContent = installed ? `Arcade is now on ${version}` : `What's new in Arcade ${version}`;
+    $u('notes-body').innerHTML = notesHTML(notes);
+    $u('notes-actions').innerHTML = !installed && found && !installing
+      ? '<button type="button" class="quiet" id="notes-later">LATER</button><button type="button" class="primary" id="notes-update">UPDATE NOW</button>'
+      : '<button type="button" class="primary" id="notes-ok">OK</button>';
+    for (const id of ['notes-later', 'notes-ok']) { const b = $u(id); if (b) b.onclick = () => notesDialog.close(); }
+    const u = $u('notes-update');
+    if (u) u.onclick = () => { notesDialog.close(); install(); };
+    if (!notesDialog.open) notesDialog.showModal();
+  }
+  $u('notes-close').onclick = () => notesDialog.close();
+  // After an update: the notes kept before installing, shown once on the new version
+  window.arcade.appVersion().then(v => {
+    let kept = null;
+    try { kept = JSON.parse(localStorage.getItem('arcade.updateNotes')); } catch {}
+    if (!kept) return;
+    localStorage.removeItem('arcade.updateNotes');
+    if (kept.version === v) setTimeout(() => showNotes(v, kept.notes, true), 1500);
+  }).catch(() => {});
+
   window.arcade.appVersion().then(v => { $u('update-version').textContent = `You have Arcade ${v}.`; }).catch(() => {});
 
   function show(info) {
@@ -47,6 +92,7 @@
     $u('update-later').classList.add('hidden');
     $u('update-bar').classList.remove('hidden');
     $u('update-sub').textContent = 'Downloading…';
+    try { localStorage.setItem('arcade.updateNotes', JSON.stringify({ version: found.version, notes: found.notes || '' })); } catch {}
     try {
       await window.arcade.updateInstall(); // Arcade restarts when this finishes
       $u('update-sub').textContent = 'Installing… Arcade will open again in a moment.';
@@ -66,7 +112,8 @@
   });
   $u('update-now').onclick = install;
   $u('update-later').onclick = () => banner.classList.add('hidden');
-  $u('update-notes').onclick = () => alert(`What's new in Arcade ${found.version}\n\n${found.notes}`);
+  // alert() shows nothing in the desktop app's window, so the notes get a window of their own
+  $u('update-notes').onclick = () => found && showNotes(found.version, found.notes, false);
   $u('update-check').onclick = () => check(true);
   setTimeout(() => check(false), 4000);
 })();

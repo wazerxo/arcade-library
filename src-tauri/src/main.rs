@@ -4,6 +4,7 @@
 
 mod boxart;
 mod compat;
+mod controller;
 mod db;
 mod discs;
 mod igdb;
@@ -574,6 +575,7 @@ fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
         .min_inner_size(900.0, 650.0)
         .background_color(tauri::window::Color(20, 20, 20, 255))
         .build()?;
+    controller::watch(app.handle().clone());
     Ok(())
 }
 

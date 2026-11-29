@@ -199,14 +199,40 @@
 
   // ---------- Modes: closed, open, media (disc or cartridge out), manual, pick ----------
   const KEYS = {
-    closed: () => [['drag', 'Drag', 'Turn'], ['wheel', 'Scroll', 'Zoom'], ['f', 'F', 'Turn over'], ['o', 'O', 'Open case'], ...manualKey(), ['esc', 'Esc', 'Close']],
-    open: () => [['o', 'O', 'Close case'], ['d', 'D', spec.media === 'disc' ? 'Take out disc' : 'Take out cartridge'], ...manualKey(), ['esc', 'Esc', 'Close']],
+    closed: () => [['p', 'P', 'Play'], ['drag', 'Drag', 'Turn'], ['wheel', 'Scroll', 'Zoom'], ['f', 'F', 'Turn over'], ['o', 'O', 'Open case'], ...manualKey(), ['esc', 'Esc', 'Close']],
+    open: () => [['p', 'P', 'Play'], ['o', 'O', 'Close case'], ['d', 'D', spec.media === 'disc' ? 'Take out disc' : 'Take out cartridge'], ...manualKey(), ['esc', 'Esc', 'Close']],
     media: () => [['f', 'F', 'Turn over'], ...(spec.media === 'disc' ? [['s', 'S', spinning ? 'Stop spinning' : 'Spin'], ...(spinning ? [] : [['r', 'R', 'Reset position']])] : []), ['wheel', 'Scroll', 'Zoom'], ['esc', 'Esc', spec.media === 'disc' ? 'Put disc back' : 'Put cartridge back']],
     manual: () => [['arrows', '← →', 'Turn page'], ['wheel', 'Scroll', 'Zoom'], ...(canFindManuals() ? [['c', 'C', 'Other manual']] : []), ['esc', 'Esc', 'Put manual back']],
     pick: () => [['esc', 'Esc', 'Back']]
   };
   const manualKey = () => manualPages().length ? [['m', 'M', 'Read manual']] : canFindManuals() ? [['m', 'M', 'Find manual']] : [];
+  // The same actions on a controller: [button, text, action key]. Shown instead of the keys after a controller
+  // was used (bigpicture.js keeps window.pad and draws the buttons with window.padGlyph).
+  const PAD = {
+    closed: () => [['A', 'Open case', 'o'], ['X', 'Play', 'p'], ...padManual(), ['LB', 'Turn over', 'f'], ['stick', 'Turn'], ['B', 'Close', 'esc']],
+    open: () => [['A', spec.media === 'disc' ? 'Take out disc' : 'Take out cartridge', 'd'], ['X', 'Play', 'p'], ...padManual(), ['B', 'Close case', 'esc']],
+    media: () => [['LB', 'Turn over', 'f'], ...(spec.media === 'disc' ? [['Y', spinning ? 'Stop spinning' : 'Spin', 's'], ...(spinning ? [] : [['X', 'Reset position', 'r']])] : []), ['B', spec.media === 'disc' ? 'Put disc back' : 'Put cartridge back', 'esc']],
+    manual: () => [['dpad', 'Turn page'], ...(canFindManuals() ? [['Y', 'Other manual', 'c']] : []), ['B', 'Put manual back', 'esc']],
+    pick: () => [['B', 'Back', 'esc']]
+  };
+  const padManual = () => manualKey().map(([key, , text]) => ['Y', text, key]);
+  const usingPad = () => !!(window.pad?.active && window.padGlyph);
+  // A controller button pressed while Inspect is open (sent by bigpicture.js)
+  window.inspectPad = button => {
+    if (!dlg.open) return;
+    const arrows = { up: 'ArrowUp', down: 'ArrowDown', left: 'ArrowLeft', right: 'ArrowRight' };
+    if (arrows[button]) { dlg.dispatchEvent(new KeyboardEvent('keydown', { key: arrows[button], bubbles: true, cancelable: true })); return; }
+    const hit = PAD[mode]().find(([b, , key]) => b === button && key);
+    if (hit) actions[hit[2]]?.();
+  };
+  addEventListener('arcade:padmode', () => { if (dlg.open) renderBar(); });
   function renderBar() {
+    if (usingPad()) {
+      el('inspect-bar').innerHTML = PAD[mode]().map(([button, text, key]) => key
+        ? `<button type="button" class="hint" data-key="${key}">${window.padGlyph(button)}${text}</button>`
+        : `<span class="hint">${window.padGlyph(button)}${text}</span>`).join('');
+      return;
+    }
     el('inspect-bar').innerHTML = KEYS[mode]().map(([key, chip, text]) => {
       const passive = ['drag', 'wheel', 'arrows'].includes(key);
       return `<${passive ? 'span' : 'button type="button"'} class="hint" ${passive ? '' : `data-key="${key}"`}><kbd>${chip}</kbd>${text}</${passive ? 'span' : 'button'}>`;
@@ -264,6 +290,12 @@
     else { const h = big * .9, w = h * spec.cart.w / spec.cart.h; view.style.setProperty('--mw', `${w}px`); view.style.setProperty('--mh', `${h}px`); flip.innerHTML = cartHTML(true); }
     flip.style.transform = '';
     setMode('media');
+  }
+  // Starts the game, closing Inspect first (Big Picture stays open behind it)
+  function play() {
+    const title = g.title;
+    close();
+    launch(title);
   }
   function back() {
     if (mode === 'pick') { setMode(from === 'manual' ? 'manual' : from); if (mode === 'manual') renderBook(); return; }
@@ -466,6 +498,7 @@
     g = null;
   }
   window.openInspect = open;
+  window.caseSpecFor = specFor;
 
   // ---------- Input ----------
   const stage = el('inspect-stage');
@@ -536,7 +569,7 @@
     };
     requestAnimationFrame(step);
   }
-  const actions = { f: turnOver, o: toggleOpen, d: takeOut, m: readManual, c: () => openPick(), s: toggleSpin, r: resetDisc, esc: back };
+  const actions = { p: play, f: turnOver, o: toggleOpen, d: takeOut, m: readManual, c: () => openPick(), s: toggleSpin, r: resetDisc, esc: back };
   el('inspect-bar').addEventListener('click', e => { const b = e.target.closest('[data-key]'); if (b) actions[b.dataset.key]?.(); });
   el('inspect-close').onclick = close;
   el('inspect-source').addEventListener('click', e => {

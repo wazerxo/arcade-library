@@ -517,3 +517,10 @@ dialog::backdrop { background: #050708c9; backdrop-filter: blur(4px); }
 .update-banner .primary:disabled { opacity: .6; }
 .update-later { border: 0; background: none; color: var(--muted); font-size: 11px; font-weight: 700; }
 .update-later:hover { color: var(--bright); }
+.notes-dialog { width: min(560px, calc(100% - 30px)); }
+.notes-body { max-height: min(60vh, 520px); overflow: auto; margin-top: 14px; padding-right: 6px; color: var(--text); font-size: 13px; line-height: 1.6; }
+.notes-body h3 { margin: 16px 0 6px; font-size: 12px; font-weight: 800; letter-spacing: 1px; text-transform: uppercase; color: var(--bright); }
+.notes-body h3:first-child { margin-top: 0; }
+.notes-body p { margin: 0 0 8px; }
+.notes-body ul { margin: 0 0 10px; padding-left: 18px; }
+.notes-body li { margin: 3px 0; }

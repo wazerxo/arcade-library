@@ -1,0 +1,424 @@
+// Big Picture: the library as shelves of game boxes, one shelf per console, made for a TV and a controller.
+// Boxes stand spine-out; the selected one slides off the shelf and turns to show its cover. Only that box is
+// built in 3D, the others are flat spines, so big libraries stay smooth. Opening a box uses the Inspect view.
+// Uses app.js globals (games, platforms, recent, favorites, esc, paletteFor, sideName, hrs, playSeconds,
+// lastPlayedText, launch) and inspect.js's openInspect / caseSpecFor.
+(() => {
+  const root = document.createElement('div');
+  root.id = 'bigpicture';
+  root.className = 'bp hidden';
+  root.innerHTML = `
+    <div class="bp-bg" id="bp-bg-a"></div><div class="bp-bg" id="bp-bg-b"></div><div class="bp-shade"></div>
+    <div class="bp-stage" id="bp-stage"><div class="bp-world" id="bp-world"></div></div>
+    <header class="bp-top"><div class="bp-logo"><span class="brand-mark">A</span> ARCADE</div><nav class="bp-tabs" id="bp-tabs"></nav><div class="bp-art" id="bp-art"></div><div class="bp-clock" id="bp-clock"></div></header>
+    <section class="bp-info" id="bp-info"></section>
+    <footer class="bp-hints" id="bp-hints"></footer>
+    <div class="bp-empty hidden" id="bp-empty">Your library is empty. Add a games folder in Settings, then come back.</div>`;
+  document.body.appendChild(root);
+  const el = id => document.getElementById(id), world = el('bp-world');
+
+  let on = false, rows = [], ri = 0, sel = [], pulled = null, bgFlip = false, clockTimer = 0;
+  const SWAP_BACK = 380;   // ms: how long a box takes to slide back onto the shelf (.bp-pose.back in the CSS)
+
+  // ---------- Shelves ----------
+  function collect() {
+    const out = [], byPlatform = {};
+    const rec = recent.map(t => games.find(g => g.title === t)).filter(Boolean);
+    if (rec.length) out.push({ label: 'Recently played', games: rec });
+    for (const g of games) (byPlatform[g.platform] ||= []).push(g);
+    const order = [...platforms, ...Object.keys(byPlatform).filter(p => !platforms.includes(p))];
+    for (const p of order) if (byPlatform[p]?.length) out.push({ label: p, games: byPlatform[p].sort(bySideName) });
+    return out;
+  }
+  // A DVD case is about a third of the screen's height
+  const scale = () => Math.min(innerHeight * .36 / 191, innerWidth * .16 / 135);
+  function dims(g) {
+    const s = window.caseSpecFor ? window.caseSpecFor(g) : { w: 135, h: 190, d: 14, plastic: '#1c1c1f', label: '' }, k = scale();
+    return { w: s.w * k, h: s.h * k, d: Math.max(9, s.d * k), spec: s };
+  }
+  const artOf = g => (g.caseArt && !g.caseArt.none ? g.caseArt : {});
+  const url = u => `url("${String(u).replace(/["\\\n]/g, '\\$&')}")`;
+  const name = g => g.info?.name || g.title;
+
+  // A face's picture: a slice of the full printed sleeve (back | spine | front), its own scan, or nothing.
+  function sleeve(g, part, m) {
+    const a = artOf(g);
+    if (a.full) {
+      const x = { back: 0, spine: -m.w, front: -(m.w + m.d) }[part];
+      return `background-image:${esc(url(a.full))};background-size:${m.w * 2 + m.d}px ${m.h}px;background-position:${x}px 0`;
+    }
+    const src = part === 'front' ? (a.front || g.cover) : a[part];
+    return src ? `background-image:${esc(url(src))};background-size:cover;background-position:center` : '';
+  }
+  function spineHTML(g, m, cls = '') {
+    const a = artOf(g), p = paletteFor(g);
+    if (a.full) return `<div class="bp-face bp-spine ${cls}" style="${sleeve(g, 'spine', m)}"></div>`;
+    // A landscape spine scan is turned upright once it loads (no inline handlers: the page's CSP forbids them).
+    if (a.spine) return `<div class="bp-face bp-spine ${cls}"><img src="${esc(a.spine)}" alt=""></div>`;
+    return `<div class="bp-face bp-spine drawn ${cls}" style="--plastic:${m.spec.plastic};--c1:${p[0]};--c2:${p[1]}">
+      <span>${esc(m.spec.label || g.platform)}</span><b>${esc(name(g))}</b>
+      ${g.cover ? `<i style="background-image:${esc(url(g.cover))}"></i>` : ''}</div>`;
+  }
+  function boxHTML(g, m) {
+    const p = paletteFor(g), front = sleeve(g, 'front', m), back = sleeve(g, 'back', m);
+    return `<div class="bp-box">
+      <div class="bp-face bp-front" style="${front}">${front ? '' : `<div class="drawn-front" style="--c1:${p[0]};--c2:${p[1]}"><span>${esc(m.spec.label || g.platform)}</span><b>${esc(name(g))}</b></div>`}<i class="bp-sheen"></i></div>
+      <div class="bp-face bp-back" style="${back || `background:linear-gradient(${p[0]},${p[1]})`}"></div>
+      ${spineHTML(g, m, 'side')}
+      <div class="bp-face bp-edge side" style="background:${m.spec.plastic}"></div>
+      <div class="bp-face bp-cap top" style="background:${m.spec.plastic}"></div>
+      <div class="bp-face bp-cap bottom" style="background:${m.spec.plastic}"></div>
+    </div>`;
+  }
+
+  function build() {
+    const keep = rows.length ? rows[ri]?.games[sel[ri]]?.title : null, keepLabel = rows[ri]?.label;
+    rows = collect();
+    el('bp-empty').classList.toggle('hidden', rows.length > 0);
+    world.innerHTML = '';
+    pulled = null;
+    if (!rows.length) { el('bp-info').innerHTML = ''; return; }
+    // Come back to the same shelf and game, or start on the first shelf
+    ri = Math.max(0, rows.findIndex(r => r.label === keepLabel));
+    sel = rows.map((r, i) => Math.max(0, i === ri && keep ? r.games.findIndex(g => g.title === keep) : 0));
+    const shelves = document.createElement('div');
+    shelves.className = 'bp-shelves';
+    rows.forEach((r, i) => {
+      const tallest = Math.max(...r.games.map(g => dims(g).h));
+      const row = document.createElement('div');
+      row.className = 'bp-row';
+      row.style.height = `${tallest + 92}px`;
+      row.innerHTML = `<div class="bp-label"><b>${esc(r.label)}</b><span>${r.games.length} ${r.games.length === 1 ? 'game' : 'games'}</span></div>
+        <div class="bp-track"></div><div class="bp-plank"><i class="bp-plank-top"></i><i class="bp-plank-front"></i></div>`;
+      const track = row.querySelector('.bp-track');
+      r.games.forEach((g, j) => {
+        const m = dims(g), slot = document.createElement('div');
+        slot.className = 'bp-slot';
+        slot.dataset.r = i; slot.dataset.i = j;
+        slot.innerHTML = `<div class="bp-pose" style="width:${m.w}px;height:${m.h}px;--w:${m.w}px;--h:${m.h}px;--d:${m.d}px">${spineHTML(g, m, 'flat')}</div>`;
+        Object.assign(slot, { _g: g, _m: m });
+        track.appendChild(slot);
+      });
+      shelves.appendChild(row);
+    });
+    world.appendChild(shelves);
+    update(true);
+  }
+
+  // Turns a slot's flat spine into a 3D box (pulled out) or back again. Only the box that was just put back
+  // animates; any older one still on its way back snaps into place, so boxes never pile up when moving quickly.
+  const returning = new Set();
+  function flatten(slot) {
+    clearTimeout(slot._t);
+    returning.delete(slot);
+    const pose = slot.firstElementChild;
+    pose.classList.remove('back');
+    pose.style.transition = 'none';
+    pose.style.transform = '';
+    pose.innerHTML = spineHTML(slot._g, slot._m, 'flat');
+    pose.offsetWidth;
+    pose.style.transition = '';
+  }
+  function pull(slot) {
+    if (pulled === slot) return;
+    for (const r of returning) if (r !== slot) flatten(r);
+    if (pulled) {
+      const old = pulled, pose = old.firstElementChild;
+      if (pose.querySelector('.bp-box')) {
+        pose.classList.add('back');
+        pose.style.transform = 'rotateY(90deg)';
+        pose.querySelector('.bp-box').classList.remove('sway');
+        returning.add(old);
+        clearTimeout(old._t);
+        old._t = setTimeout(() => { if (pulled !== old) flatten(old); }, SWAP_BACK);
+      }
+    }
+    pulled = slot;
+    if (!slot) return;
+    clearTimeout(slot._t);
+    returning.delete(slot);
+    const pose = slot.firstElementChild;
+    pose.classList.remove('back');
+    if (!pose.querySelector('.bp-box')) {
+      pose.style.transition = 'none';
+      pose.style.transform = 'rotateY(90deg)';
+      pose.innerHTML = boxHTML(slot._g, slot._m);
+      pose.offsetWidth; // start the slide from the spine-out pose
+      pose.style.transition = '';
+    }
+    pose.style.transform = 'translateZ(140px) translateY(-24px) rotateY(-12deg)';
+    pose.querySelector('.bp-box')?.classList.add('sway');
+  }
+
+  // While moving quickly (holding the d-pad, or several presses in a row) boxes aren't pulled out: the selected
+  // spine just lifts a little, and the box comes out once the movement stops.
+  let browsing = false, browseTimer = 0, lastMove = 0;
+  function moved() {
+    const now = performance.now(), quick = now - lastMove < 200;
+    lastMove = now;
+    clearTimeout(browseTimer);
+    if (quick) {
+      browsing = true;
+      browseTimer = setTimeout(() => { browsing = false; update(); }, 170);
+    }
+  }
+
+  function update(instant) {
+    if (!rows.length) return;
+    const shelves = world.firstElementChild;
+    if (instant) world.classList.add('still');
+    let y = 0, focusY = 0;
+    [...shelves.children].forEach((row, i) => {
+      const focused = i === ri;
+      row.classList.toggle('dim', !focused);
+      let x = 0, cx = 0;
+      for (const slot of row.querySelector('.bp-track').children) {
+        const j = +slot.dataset.i, m = slot._m, picked = focused && j === sel[i], out = picked && !browsing;
+        const W = out ? m.w + 90 : m.d + 3;
+        slot.style.left = `${x}px`;
+        slot.style.width = `${W}px`;
+        const pose = slot.firstElementChild;
+        pose.style.left = `${(W - m.w) / 2}px`;
+        // A flat spine faces front as it is; a 3D box shows its spine when turned a quarter
+        if (!out && slot !== pulled && !returning.has(slot)) pose.style.transform = picked ? 'translateZ(30px) translateY(-14px)' : '';
+        if (j === sel[i]) cx = x + W / 2;
+        x += W;
+      }
+      row.querySelector('.bp-track').style.transform = `translateX(${-cx}px)`;
+      if (focused) focusY = y + row.offsetHeight * .56;
+      y += row.offsetHeight;
+    });
+    shelves.style.transform = `translateY(${innerHeight * .44 - focusY}px)`;
+    pull(browsing ? null : shelves.children[ri].querySelector(`.bp-slot[data-i="${sel[ri]}"]`));
+    if (instant) requestAnimationFrame(() => requestAnimationFrame(() => world.classList.remove('still')));
+    info();
+  }
+
+  function info() {
+    const g = current();
+    if (!g) return;
+    const r = rows[ri];
+    el('bp-info').innerHTML = `<div class="bp-where"><span class="bp-chip">${esc(g.platform)}</span>${esc(r.label)} · ${sel[ri] + 1} / ${r.games.length}${favorites.has(g.title) ? ' · <b class="bp-fav">★ Favorite</b>' : ''}</div>
+      <h1>${esc(name(g))}</h1>
+      <div class="bp-meta"><span>${esc(hrs(0, playSeconds(g)))} played</span><span>Last played: ${esc(lastPlayedText(g.lastPlayed))}</span>${g.info?.year ? `<span>${esc(g.info.year)}</span>` : ''}</div>`;
+    el('bp-tabs').innerHTML = rows.map((row, i) => `<button type="button" data-row="${i}" class="${i === ri ? 'on' : ''}">${esc(row.label === 'Recently played' ? 'Recent' : row.label)}</button>`).join('');
+    el('bp-tabs').querySelector('.on')?.scrollIntoView({ inline: 'center', block: 'nearest' });
+    // The background: the game's hero image or cover, blurred, cross-faded
+    const src = g.hero || g.screenshots?.[0] || g.cover;
+    const [a, b] = bgFlip ? ['bp-bg-a', 'bp-bg-b'] : ['bp-bg-b', 'bp-bg-a'];
+    if (el(b).dataset.src !== (src || '')) {
+      bgFlip = !bgFlip;
+      el(a).dataset.src = src || '';
+      el(a).style.backgroundImage = src ? url(src) : '';
+      el(a).classList.add('on');
+      el(b).classList.remove('on');
+    }
+  }
+  const current = () => rows[ri]?.games[sel[ri]];
+
+  // ---------- Box scans ----------
+  // Games whose box scans were never looked up get them in the background, one at a time, shelf by shelf, so the
+  // spines turn into the real ones. The desktop app saves what it finds (or that there is nothing) in the library,
+  // so each game is only looked up once. It carries on when Big Picture is closed.
+  let artQueue = [], artBusy = false, artDone = 0;
+  function fetchMissingArt() {
+    if (!window.arcade?.caseArt) return;
+    const seen = new Set(artQueue);
+    for (const r of collect()) for (const g of r.games) if (!g.caseArt && !seen.has(g.title)) { seen.add(g.title); artQueue.push(g.title); }
+    artStatus();
+    if (!artBusy) nextArt();
+  }
+  async function nextArt() {
+    const title = artQueue.shift();
+    if (!title) { artBusy = false; artDone = 0; artStatus(); return; }
+    artBusy = true;
+    try {
+      const found = await window.arcade.caseArt(title, false);
+      const game = games.find(x => x.title === title);
+      if (game && found) { game.caseArt = found; repaint(game); }
+    } catch (error) { console.warn(`Box scans for ${title}:`, error); }
+    artDone++;
+    artStatus();
+    setTimeout(nextArt, 250);
+  }
+  function artStatus() {
+    const left = artQueue.length + (artBusy ? 1 : 0);
+    el('bp-art').textContent = left ? `Getting box art · ${artDone} / ${artDone + left}` : '';
+  }
+  // Redraws a game's boxes on the shelves with its new scans.
+  function repaint(game) {
+    if (!on) return;
+    for (const slot of world.querySelectorAll('.bp-slot')) {
+      if (slot._g !== game) continue;
+      const pose = slot.firstElementChild, box = pose.querySelector('.bp-box');
+      if (box) {
+        pose.innerHTML = boxHTML(game, slot._m);
+        pose.querySelector('.bp-box').classList.toggle('sway', box.classList.contains('sway'));
+      } else pose.innerHTML = spineHTML(game, slot._m, 'flat');
+    }
+  }
+
+  // ---------- Moving ----------
+  function move(dx, dy) {
+    if (!rows.length) return;
+    if (dy) ri = Math.max(0, Math.min(rows.length - 1, ri + dy));
+    if (dx) sel[ri] = Math.max(0, Math.min(rows[ri].games.length - 1, sel[ri] + dx));
+    moved();
+    update();
+  }
+  function inspect() { const g = current(); if (g && window.openInspect) window.openInspect(g.title); }
+  function play() { const g = current(); if (g) launch(g.title); }
+
+  function open() {
+    if (on) return;
+    on = true;
+    document.body.classList.add('bp-on');
+    root.classList.remove('hidden');
+    build();
+    fetchMissingArt();
+    hints();
+    const clock = () => { el('bp-clock').textContent = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }); };
+    clock(); clockTimer = setInterval(clock, 10000);
+    root.focus?.();
+  }
+  function close() {
+    if (!on) return;
+    on = false;
+    clearInterval(clockTimer);
+    root.classList.add('hidden');
+    document.body.classList.remove('bp-on');
+    world.innerHTML = '';
+  }
+  // The hints show the controller's own buttons after a controller was used, and keys after the keyboard or mouse.
+  function hints() {
+    const item = (button, text, keyName) => `<span>${pad.active ? padGlyph(button) : `<kbd class="bp-key">${keyName}</kbd>`}${text}</span>`;
+    el('bp-hints').innerHTML = `<span>${pad.active ? padGlyph('LB') + padGlyph('RB') : '<kbd class="bp-key">↑ ↓</kbd>'}SHELF</span><span class="bp-gap"></span>`
+      + item('A', 'OPEN', 'Enter') + item('X', 'PLAY', 'Space') + item('B', 'EXIT', 'Esc');
+  }
+
+  // ---------- Controller or keyboard ----------
+  // Shared with inspect.js: window.pad says whether a controller was used last and which kind,
+  // window.padGlyph draws a button the way that controller labels it.
+  const pad = window.pad = { active: false, playstation: false };
+  // Controller buttons as small drawings: PlayStation's outlined symbols, Xbox's coloured letters, shoulder
+  // buttons as tabs, and the stick and d-pad as little pictures of themselves.
+  const FACE = 'cx="12" cy="12" r="11" fill="#1b1c20" stroke="rgba(255,255,255,.18)"';
+  const PS_FACE = {
+    A: '<path d="M7.5 7.5l9 9M16.5 7.5l-9 9" stroke="#7da9ff" stroke-width="2" stroke-linecap="round"/>',
+    B: '<circle cx="12" cy="12" r="5" fill="none" stroke="#ff6b6b" stroke-width="2"/>',
+    X: '<rect x="7.3" y="7.3" width="9.4" height="9.4" rx="1" fill="none" stroke="#f08ad6" stroke-width="2"/>',
+    Y: '<path d="M12 6.6l5.4 9.4H6.6z" fill="none" stroke="#3fd6a4" stroke-width="2" stroke-linejoin="round"/>'
+  };
+  const XB_FACE = { A: '#5fd35f', B: '#ff5a52', X: '#3d9cff', Y: '#ffc23d' };
+  const svg = (w, body) => `<svg viewBox="0 0 ${w} 24" width="${w}" height="24" aria-hidden="true">${body}</svg>`;
+  const tab = text => svg(34, `<rect x="1" y="4" width="32" height="16" rx="5" fill="#2c2e33" stroke="rgba(255,255,255,.2)"/><text x="17" y="16" text-anchor="middle" font-size="10" font-weight="800" fill="#fff" font-family="Segoe UI, Arial, sans-serif">${text}</text>`);
+  window.padGlyph = b => {
+    const ps = pad.playstation;
+    let body;
+    if (PS_FACE[b]) body = ps ? svg(24, `<circle ${FACE}/>${PS_FACE[b]}`)
+      : svg(24, `<circle ${FACE}/><text x="12" y="16.5" text-anchor="middle" font-size="13" font-weight="800" fill="${XB_FACE[b]}" font-family="Segoe UI, Arial, sans-serif">${b}</text>`);
+    else if (b === 'LB' || b === 'RB') body = tab(ps ? (b === 'LB' ? 'L1' : 'R1') : b);
+    else if (b === 'Start') body = ps ? tab('≡') : svg(24, `<circle ${FACE}/><path d="M8 9h8M8 12h8M8 15h8" stroke="#fff" stroke-width="1.6" stroke-linecap="round"/>`);
+    else if (b === 'stick') body = svg(24, '<circle cx="12" cy="12" r="10" fill="#2c2e33" stroke="rgba(255,255,255,.25)"/><circle cx="12" cy="12" r="5.5" fill="#45484f"/><text x="12" y="15" text-anchor="middle" font-size="8" font-weight="800" fill="#fff" font-family="Segoe UI, Arial, sans-serif">L</text>');
+    else if (b === 'dpad') body = svg(24, '<path d="M9 3h6v6h6v6h-6v6H9v-6H3V9h6z" fill="#2c2e33" stroke="rgba(255,255,255,.3)" stroke-linejoin="round"/><path d="M12 5.5l1.6 2h-3.2zM12 18.5l1.6-2h-3.2zM5.5 12l2-1.6v3.2zM18.5 12l-2-1.6v3.2z" fill="#fff"/>');
+    else body = esc(b);
+    return `<i class="pad-glyph">${body}</i>`;
+  };
+  function padMode(active, playstation = pad.playstation) {
+    if (pad.active === active && pad.playstation === playstation) return;
+    Object.assign(pad, { active, playstation });
+    document.body.classList.toggle('pad-mode', active);
+    if (on) hints();
+    dispatchEvent(new Event('arcade:padmode'));
+  }
+  addEventListener('mousemove', e => { if (pad.active && (e.movementX || e.movementY)) padMode(false); });
+  addEventListener('keydown', e => { if (pad.active && e.isTrusted) padMode(false); }, true);
+
+  // ---------- Input ----------
+  const blocked = () => !on || document.querySelector('dialog[open]');
+  addEventListener('keydown', e => {
+    if (blocked()) return;
+    const k = e.key;
+    const dirs = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1], PageUp: [0, -1], PageDown: [0, 1] };
+    if (dirs[k]) { e.preventDefault(); move(...dirs[k]); }
+    else if (k === 'Home' || k === 'End') { e.preventDefault(); move(k === 'Home' ? -1e6 : 1e6, 0); }
+    else if (k === 'Enter') { e.preventDefault(); inspect(); }
+    else if (k === ' ') { e.preventDefault(); play(); }
+    else if (k === 'Escape' || k === 'Backspace') { e.preventDefault(); e.stopImmediatePropagation(); close(); }
+  }, true);
+  world.addEventListener('click', e => {
+    const slot = e.target.closest('.bp-slot');
+    if (!slot) return;
+    const r = +slot.dataset.r, i = +slot.dataset.i;
+    if (r === ri && i === sel[ri]) inspect();
+    else { ri = r; sel[r] = i; update(); }
+  });
+  world.addEventListener('dblclick', e => { if (e.target.closest('.bp-slot')) play(); });
+  let wheelAt = 0;
+  root.addEventListener('wheel', e => {
+    e.preventDefault();
+    if (performance.now() - wheelAt < 60) return;
+    wheelAt = performance.now();
+    const horizontal = Math.abs(e.deltaX) > Math.abs(e.deltaY) || !e.shiftKey;
+    horizontal ? move(Math.sign(e.deltaX || e.deltaY), 0) : move(0, Math.sign(e.deltaY));
+  }, { passive: false });
+  el('bp-tabs').addEventListener('click', e => { const b = e.target.closest('[data-row]'); if (b) { ri = +b.dataset.row; update(); } });
+  world.addEventListener('load', e => {
+    const img = e.target;
+    if (img.tagName === 'IMG' && img.naturalWidth > img.naturalHeight) img.classList.add('turned');
+  }, true);
+  let resizeTimer = 0;
+  addEventListener('resize', () => { if (on) { clearTimeout(resizeTimer); resizeTimer = setTimeout(build, 150); } });
+
+  // Controller. Start (or the home button) opens Big Picture from anywhere in Arcade. While the Inspect view is
+  // open the buttons are passed on to it as keys: A opens the case, B goes back, X takes the disc out,
+  // Y reads the manual, LB turns the case over, and the d-pad turns it.
+  // In the desktop app the pads are read natively (controller.rs) and arrive as "arcade:pad" events, with the
+  // d-pad already repeating while held; in a plain browser the Gamepad API is polled instead.
+  function key(target, k) { target.dispatchEvent(new KeyboardEvent('keydown', { key: k, bubbles: true, cancelable: true })); }
+  const DIRS = { left: [-1, 0, 'ArrowLeft'], right: [1, 0, 'ArrowRight'], up: [0, -1, 'ArrowUp'], down: [0, 1, 'ArrowDown'] };
+  function padPress(n) {
+    const dialog = document.querySelector('dialog[open]');
+    if (!on) { if ((n === 'Start' || n === 'Home') && !dialog) open(); return; }
+    if (dialog?.id === 'inspect' && window.inspectPad) { window.inspectPad(n); return; }
+    if (dialog) {
+      const target = dialog.contains(document.activeElement) ? document.activeElement : dialog;
+      const k = DIRS[n]?.[2] || { A: 'Enter', B: 'Escape', X: 'd', Y: 'm', LB: 'f' }[n];
+      if (k) key(target, k);
+      return;
+    }
+    if (DIRS[n]) move(DIRS[n][0], DIRS[n][1]);
+    else if (n === 'A') inspect();
+    else if (n === 'X') play();
+    else if (n === 'B' || n === 'Start') close();
+    else if (n === 'LB') move(0, -1);
+    else if (n === 'RB') move(0, 1);
+  }
+  if (window.arcade?.onPad) {
+    window.arcade.onPad(p => { padMode(true, !!p.playstation); padPress(p.button); });
+    // The home button also brings the window to the front (controller.rs)
+    window.arcade.onHomeButton?.(() => padPress('Home'));
+  } else {
+    const repeat = {}, held = {};
+    const poll = t => {
+      const gp = [...(navigator.getGamepads?.() || [])].find(Boolean);
+      if (gp) {
+        const b = i => !!gp.buttons[i]?.pressed, ax = gp.axes;
+        if (gp.buttons.some(x => x.pressed) || ax.some(a => Math.abs(a) > .5)) padMode(true, /054c|dualsense|dualshock|wireless controller/i.test(gp.id));
+        ['A', 'B', 'X', 'Y', 'LB', 'RB'].forEach((n, i) => { if (b(i) && !held[n]) padPress(n); held[n] = b(i); });
+        for (const [n, i] of [['Start', 9], ['Home', 16]]) { if (b(i) && !held[n]) padPress(n); held[n] = b(i); }
+        const down = { left: b(14) || ax[0] < -.5, right: b(15) || ax[0] > .5, up: b(12) || ax[1] < -.5, down: b(13) || ax[1] > .5 };
+        for (const [n, d] of Object.entries(down)) {
+          if (!d) { repeat[n] = 0; continue; }
+          if (!repeat[n]) { padPress(n); repeat[n] = t + 380; }
+          else if (t > repeat[n]) { padPress(n); repeat[n] = t + (n === 'up' || n === 'down' ? 220 : 90); }
+        }
+      }
+      requestAnimationFrame(poll);
+    };
+    requestAnimationFrame(poll);
+  }
+
+  document.getElementById('bigpicture-button')?.addEventListener('click', open);
+  window.bigPicture = { open, close };
+})();

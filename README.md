@@ -63,6 +63,15 @@ Pressing Play shows a short launch screen in the console's colours, with the gam
 - Manuals come from the [Internet Archive](https://archive.org). Press **M**, pick an upload, and its pages download in the background while you read. Most Switch games came without a paper manual.
 - Games without scans get a case drawn from their cover, screenshots and description.
 
+## Big Picture
+
+**BIG PICTURE** in the top bar, or the **PS** / **Xbox** button on a controller, shows your games as boxes on shelves, one shelf per console, for playing from the couch. The selected box slides off the shelf and turns to show its cover. Real spines come from the box scans above, which Big Picture downloads in the background for games that don't have them yet.
+
+- Controller: d-pad or stick to move, **L1 / R1** (**LB / RB**) to change shelf, **✕** (**A**) to open the box in Inspect, **□** (**X**) to play, **○** (**B**) to leave. Inspect works with the controller too, and the button hints switch to your controller's buttons once you use it.
+- Keyboard: arrows, **Enter** to open, **Space** to play, **Esc** to leave.
+- Arcade reads PlayStation (DualShock 4, DualSense) and Xbox-style controllers itself, so they work even when the window can't see them, and the home button brings Arcade to the front. While a game Arcade started is running, the controller is left to the game.
+- If the home button opens Steam or the Xbox Game Bar instead, turn that off in Steam's controller settings or in Windows Settings → Gaming → Xbox Game Bar.
+
 ## How it runs
 
 Each game page shows how well the game runs, from the emulator projects' public compatibility data: Azahar's compatibility list for 3DS, the Dolphin wiki for GameCube and Wii (rating, known problems, latest test report) and the Cemu wiki for Wii U, [Lichii's community reports](https://lichii.zortos.me) for Switch 2, PCSX2's game database for PS2 (by the disc serial read from the ISO, or the name), RPCS3's compatibility list for PS3, xemu's compatibility reports for Xbox (by the title ID read from the disc image) and Xenia's compatibility tracker for Xbox 360. Results are saved and rechecked weekly. Eden (Switch) and melonDS (DS) have no public compatibility list, so those games only show your own rating.
@@ -96,4 +105,4 @@ cargo test --manifest-path src-tauri\Cargo.toml
 powershell -ExecutionPolicy Bypass -File scripts\release.ps1 -Version 1.0.1 -Notes "What changed" -Publish
 ```
 
-This sets the version, builds a signed installer, and publishes a GitHub release with it and `latest.json`, which installed copies read to find the update. It needs the signing key at `%USERPROFILE%\.tauri\arcade-updater.key` (keep a backup: without it, installed copies can never be updated again) and the GitHub CLI logged in (`gh auth login`). Leave out `-Publish` to only build the files into `release\`.
+This sets the version, builds a signed installer, and publishes a GitHub release with it and `latest.json`, which installed copies read to find the update. The notes are what **What's new** shows in Arcade: plain text where `## ` starts a heading and `- ` a bullet. It needs the signing key at `%USERPROFILE%\.tauri\arcade-updater.key` (keep a backup: without it, installed copies can never be updated again) and the GitHub CLI logged in (`gh auth login`). Leave out `-Publish` to only build the files into `release\`.
