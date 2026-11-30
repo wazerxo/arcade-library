@@ -103,7 +103,8 @@
       const tallest = Math.max(...r.dims.map(m => m.h));
       const row = document.createElement('div');
       row.className = 'bp-row';
-      row.style.height = `${tallest + 92}px`;
+      r.height = tallest + 92; // kept, so laying the shelves out never has to measure them
+      row.style.height = `${r.height}px`;
       row.innerHTML = `<div class="bp-label"><b>${esc(r.label)}</b><span>${r.games.length.toLocaleString()} ${r.games.length === 1 ? 'game' : 'games'}</span></div>
         <div class="bp-track"></div><div class="bp-plank"><i class="bp-plank-top"></i><i class="bp-plank-front"></i></div>`;
       row._slots = new Map();
@@ -209,8 +210,8 @@
         x += W;
       });
       row.querySelector('.bp-track').style.transform = `translateX(${-cx}px)`;
-      if (focused) focusY = y + row.offsetHeight * .56;
-      y += row.offsetHeight;
+      if (focused) focusY = y + rows[i].height * .56;
+      y += rows[i].height;
     });
     shelves.style.transform = `translateY(${innerHeight * .44 - focusY}px)`;
     pull(browsing ? null : shelves.children[ri]._slots.get(sel[ri]) || null);

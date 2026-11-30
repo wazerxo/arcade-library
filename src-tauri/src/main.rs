@@ -20,7 +20,7 @@ mod text;
 
 use db::{as_int, iso_now, Db, GameExt};
 use serde_json::{json, Map, Value};
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
@@ -232,12 +232,23 @@ async fn save_library(st: St<'_>, data: Value) -> Res<()> {
     if let Some(cleared) = data.get("recentClearedAt").filter(|v| db::truthy(v)) {
         db.extra.insert("recentClearedAt".into(), cleared.clone());
     }
+    // Each game the page sends is matched to the stored one through an index (by path, or by title for games
+    // without a file), not by searching the whole list: with 20,000 games that search took seconds on every save.
+    let mut by_path: HashMap<String, usize> = HashMap::new();
+    let mut by_title: HashMap<String, usize> = HashMap::new();
+    for (i, g) in db.games.iter().enumerate() {
+        match g.path() {
+            Some(p) => { by_path.entry(p.to_string()).or_insert(i); }
+            None => { by_title.entry(g.title().to_string()).or_insert(i); }
+        }
+    }
     for item in list("games") {
         let Value::Object(item) = item else { continue };
-        let stored = db.games.iter_mut().find(|g| match g.path() {
-            Some(p) => Some(p) == item.get("path").and_then(Value::as_str),
-            None => g.title() == item.title(),
-        });
+        let at = match item.get("path").and_then(Value::as_str) {
+            Some(p) => by_path.get(p).copied(),
+            None => by_title.get(item.title()).copied(),
+        };
+        let stored = at.and_then(|i| db.games.get_mut(i));
         match stored {
             Some(stored) => {
                 stored.set("title", item.title());
