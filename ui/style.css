@@ -619,3 +619,14 @@ dialog::backdrop { background: #050708c9; backdrop-filter: blur(4px); }
 .sg-empty { padding: 16px; color: var(--muted); font-size: 12px; }
 .sg-foot { display: flex; align-items: center; gap: 10px; padding: 10px 14px; border-top: 1px solid var(--line); font-size: 12px; color: var(--text2); }
 .sg-foot button:disabled { opacity: .45; cursor: default; }
+
+/* Top bar: game info downloads in progress (app.js topActivity) */
+.topbar-activity { margin-left: auto; margin-right: 16px; display: flex; align-items: center; gap: 9px; height: 30px; padding: 0 12px; border: 1px solid var(--line2); border-radius: 999px; background: var(--panel); color: var(--text2); font: inherit; font-size: 11px; font-weight: 700; letter-spacing: .4px; cursor: pointer; white-space: nowrap; }
+.topbar-activity:hover { color: var(--bright); background: var(--hover); }
+.topbar-activity:not(.hidden) + .profile { margin-left: 0; }
+.ta-spin { width: 10px; height: 10px; border-radius: 50%; border: 2px solid var(--accent); border-right-color: transparent; animation: ta-spin .8s linear infinite; }
+.topbar-activity.done .ta-spin { animation: none; border-color: #3bd16f; background: #3bd16f; transform: scale(.7); }
+@keyframes ta-spin { to { transform: rotate(360deg); } }
+.ta-bar { width: 70px; height: 4px; border-radius: 999px; background: var(--line2); overflow: hidden; }
+.ta-bar b { display: block; height: 100%; width: 0; background: var(--accent); transition: width .3s; }
+.topbar-activity.done .ta-bar b { background: #3bd16f; }
