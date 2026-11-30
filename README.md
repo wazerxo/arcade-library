@@ -74,6 +74,8 @@ Wide banners for the game page come from [SteamGridDB](https://www.steamgriddb.c
 
 Pressing Play shows a short launch screen in the console's colours, with the game's box, "Booting GameCube · Starting in Dolphin" and a progress bar, then fades to black as the emulator's window opens. Click it or press **Esc** to skip it; the game still starts.
 
+The console turns slowly beside it as a 3D model, built in code with [three.js](https://threejs.org) (MIT licence, in `ui/vendor/three`): GameCube, Wii, Wii U, Switch, Switch 2, 3DS, DS, PS1, PS2, PS3, Xbox, Xbox 360, NES, SNES, N64, Game Boy, Game Boy Advance and Mega Drive. Other consoles keep their flat emblem.
+
 ## Inspect
 
 **Inspect** on a game page (or clicking its cover, or pressing **I**) shows the game's case in 3D: drag to turn it, scroll to zoom, **F** to turn it over, **O** to open it, **D** to take out the disc or cartridge (**S** stops a disc spinning), and **M** to read the manual. No account or key is needed.

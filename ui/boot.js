@@ -47,7 +47,7 @@
     timers.forEach(clearTimeout);
     timers = [];
     el.classList.remove('shown', 'black');
-    later(450, () => el.classList.add('hidden'));
+    later(450, () => { el.classList.add('hidden'); window.boot3d?.hide(); });
     running = null;
   }
 
@@ -60,7 +60,13 @@
     timers = [];
     el.className = `boot theme-${look.theme}`;
     $b('boot-box').innerHTML = boxHTML(g);
-    $b('boot-emblem').innerHTML = look.emblem;
+    // The console in 3D (boot3d.js) when there is a model for it, otherwise its flat emblem
+    let platform = g.platform;
+    if (platform === 'GameCube / Wii') platform = look.name === 'Wii' ? 'Wii' : 'GameCube';
+    const model = !!window.boot3d?.show(platform, $b('boot-emblem'));
+    if (!model) $b('boot-emblem').innerHTML = look.emblem;
+    $b('boot-emblem').classList.toggle('model', model);
+    el.classList.toggle('has-model', model);
     $b('boot-eyebrow').textContent = `BOOTING ${look.name.toUpperCase()}`;
     $b('boot-console').textContent = look.name;
     $b('boot-console').classList.toggle('long', look.name.length > 9); // "PlayStation 2" needs a smaller size to fit

@@ -183,8 +183,9 @@
   }
 
   function update(instant) {
-    if (!rows.length) return;
+    // A delayed redraw (after quick moves) can arrive once Big Picture has closed: nothing to draw then
     const shelves = world.firstElementChild;
+    if (!on || !rows.length || !shelves) return;
     if (instant) world.classList.add('still');
     let y = 0, focusY = 0;
     [...shelves.children].forEach((row, i) => {
