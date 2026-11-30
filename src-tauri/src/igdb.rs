@@ -88,13 +88,29 @@ async fn authenticate(st: &AppState, auth: &mut Auth) -> Result<(String, String)
         }
     }
     let url = format!("https://id.twitch.tv/oauth2/token?client_id={}&client_secret={}&grant_type=client_credentials", enc(&client_id), enc(&secret));
-    let res = st.http.post(url).send().await.map_err(|e| format!("Could not sign in to Twitch ({e})."))?;
+    // Signing in happens once per session (the token is kept), so it isn't slowed by how many games are fetched.
+    // If Twitch asks to slow down anyway (429), wait and try again rather than calling the keys wrong.
+    let mut tries = 0;
+    let res = loop {
+        let res = st.http.post(&url).send().await.map_err(|e| format!("Could not sign in to Twitch ({e})."))?;
+        if res.status().as_u16() == 429 && tries < 3 {
+            tries += 1;
+            tokio::time::sleep(Duration::from_secs(5 * tries)).await;
+            continue;
+        }
+        break res;
+    };
     let code = res.status().as_u16();
     if !res.status().is_success() {
-        return Err(if code == 400 || code == 403 {
-            "Twitch rejected the Client ID or Client Secret. Check them in Settings.".into()
-        } else {
-            format!("Could not sign in to Twitch (error {code}).")
+        // Twitch says why, e.g. "invalid client secret" or "invalid client"
+        let reason = res.json::<Value>().await.ok().and_then(|v| v["message"].as_str().map(str::to_string)).unwrap_or_default();
+        let says = if reason.is_empty() { String::new() } else { format!(" Twitch says: “{reason}”.") };
+        return Err(match code {
+            400 | 403 => format!(
+                "Twitch rejected the Client ID or Client Secret.{says} Check them in Settings: pressing New Secret on dev.twitch.tv makes the old secret stop working."
+            ),
+            429 => "Twitch is limiting sign-ins right now. Wait a few minutes and press Get game info again.".into(),
+            _ => format!("Could not sign in to Twitch (error {code}).{says}"),
         });
     }
     let data: Value = res.json().await.map_err(|e| format!("Could not sign in to Twitch ({e})."))?;
@@ -296,7 +312,8 @@ pub async fn fetch_all(st: &AppState, only_missing: bool, hooks: &Hooks<'_>) -> 
                 }
             }
             Ok(None) => not_found.push(title.clone()),
-            Err(e) if ["client id", "client secret", "sign in"].iter().any(|w| e.to_lowercase().contains(w)) => return Err(e),
+            // A sign-in problem stops the whole fetch (every other game would fail the same way)
+            Err(e) if ["client id", "client secret", "sign in", "twitch"].iter().any(|w| e.to_lowercase().contains(w)) => return Err(e),
             Err(e) => failed.push(format!("{title}: {e}")),
         }
     }
