@@ -271,6 +271,26 @@ async fn delete_game(window: tauri::WebviewWindow, st: St<'_>, title: String, de
     blocking(&st, move |st| library::delete_game(st, &title, delete_files, hwnd)).await?
 }
 
+/// Takes several games out of the library at once (the Storage page), with or without their files.
+#[tauri::command]
+async fn delete_games(window: tauri::WebviewWindow, st: St<'_>, titles: Vec<String>, delete_files: bool) -> Res<usize> {
+    let hwnd = window.hwnd().map(|h| h.0 as isize).unwrap_or(0);
+    blocking(&st, move |st| library::delete_games(st, &titles, delete_files, hwnd)).await?
+}
+
+/// Every game's size on disk, and the space on the ROM folder's drive.
+#[tauri::command]
+async fn storage(st: St<'_>) -> Res<Value> {
+    blocking(&st, |st| {
+        let (games, root) = {
+            let db = st.db();
+            (db.games.iter().map(|g| (g.title().to_string(), g.path().map(String::from))).collect::<Vec<_>>(), db.rom_root())
+        };
+        library::storage(&games, &root)
+    })
+    .await
+}
+
 /// Brings back the games removed with their files kept, then scans.
 #[tauri::command]
 async fn restore_removed(st: St<'_>) -> Res<Value> {
@@ -630,6 +650,8 @@ fn main() {
             game_details,
             show_in_folder,
             delete_game,
+            delete_games,
+            storage,
             toggle_fullscreen,
             restore_removed,
             launch,

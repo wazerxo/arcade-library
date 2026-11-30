@@ -13,8 +13,8 @@
     <header class="bp-top"><div class="bp-logo"><span class="brand-mark">A</span> ARCADE</div><nav class="bp-tabs" id="bp-tabs"></nav><button type="button" class="bp-shelves-button" id="bp-shelves-button">SHELVES</button><div class="bp-art" id="bp-art"></div><div class="bp-clock" id="bp-clock"></div></header>
     <section class="bp-info" id="bp-info"></section>
     <footer class="bp-hints" id="bp-hints"></footer>
-    <div class="bp-panel hidden" id="bp-panel"><div class="bp-panel-card"><span class="bp-panel-eyebrow">SHELVES</span><h2>Choose the consoles to show</h2><div class="bp-panel-list" id="bp-panel-list"></div><div class="bp-panel-hint" id="bp-panel-hint"></div></div></div>
-    <div class="bp-empty hidden" id="bp-empty">Your library is empty. Add a games folder in Settings, then come back.</div>`;
+    <div class="bp-panel hidden" id="bp-panel"><div class="bp-panel-card"><span class="bp-panel-eyebrow">SHELVES</span><div class="bp-panel-head"><h2>Choose the consoles to show</h2><button type="button" class="bp-panel-all" id="bp-panel-all"></button></div><div class="bp-panel-list" id="bp-panel-list"></div><div class="bp-panel-hint" id="bp-panel-hint"></div></div></div>
+    <div class="bp-empty hidden" id="bp-empty">Nothing on the shelves. Add games in Settings, or press Y / S to choose the consoles to show.</div>`;
   document.body.appendChild(root);
   const el = id => document.getElementById(id), world = el('bp-world');
 
@@ -345,11 +345,22 @@
     }).join('');
     el('bp-panel-list').querySelector('.at')?.scrollIntoView({ block: 'nearest' });
     const item = (button, text, keyName) => `<span>${pad.active ? padGlyph(button) : `<kbd class="bp-key">${keyName}</kbd>`}${text}</span>`;
-    el('bp-panel-hint').innerHTML = item('A', 'SHOW / HIDE', 'Enter') + item('B', 'DONE', 'Esc');
+    const allOn = list.every(p => !hiddenShelves.has(p));
+    el('bp-panel-all').innerHTML = `${pad.active ? padGlyph('X') : '<kbd class="bp-key">A</kbd>'}${allOn ? 'UNTICK ALL' : 'TICK ALL'}`;
+    el('bp-panel-hint').innerHTML = item('A', 'SHOW / HIDE', 'Enter') + item('X', allOn ? 'UNTICK ALL' : 'TICK ALL', 'A') + item('B', 'DONE', 'Esc');
+  }
+  function saveShelves() {
+    try { localStorage.setItem('arcade.bpHidden', JSON.stringify([...hiddenShelves])); } catch {}
+    panelChanged = true;
+    drawPanel();
+  }
+  // Untick all (to then tick just a few), or tick all again
+  function toggleAllShelves() {
+    const list = allConsoles(), allOn = list.every(p => !hiddenShelves.has(p));
+    for (const p of list) allOn ? hiddenShelves.add(p) : hiddenShelves.delete(p);
+    saveShelves();
   }
   function toggleShelf(p) {
-    const shown = allConsoles().filter(c => !hiddenShelves.has(c));
-    if (!hiddenShelves.has(p) && shown.length === 1) return; // keep at least one shelf
     hiddenShelves.has(p) ? hiddenShelves.delete(p) : hiddenShelves.add(p);
     try { localStorage.setItem('arcade.bpHidden', JSON.stringify([...hiddenShelves])); } catch {}
     panelChanged = true;
@@ -357,8 +368,11 @@
   }
   function panelKey(k) {
     const list = allConsoles();
-    if (k === 'up') panelAt = (panelAt - 1 + list.length) % list.length;
-    else if (k === 'down') panelAt = (panelAt + 1) % list.length;
+    if (k === 'up') panelAt = Math.max(0, panelAt - 2);
+    else if (k === 'down') panelAt = Math.min(list.length - 1, panelAt + 2);
+    else if (k === 'left') panelAt = Math.max(0, panelAt - 1);
+    else if (k === 'right') panelAt = Math.min(list.length - 1, panelAt + 1);
+    else if (k === 'all') return toggleAllShelves();
     else if (k === 'toggle') return toggleShelf(list[panelAt]);
     else if (k === 'close') return closePanel();
     else return;
@@ -367,6 +381,7 @@
   el('bp-panel-list').addEventListener('click', e => { const b = e.target.closest('[data-shelf]'); if (b) { panelAt = allConsoles().indexOf(b.dataset.shelf); toggleShelf(b.dataset.shelf); } });
   el('bp-panel').addEventListener('click', e => { if (e.target.id === 'bp-panel') closePanel(); });
   el('bp-shelves-button').addEventListener('click', openPanel);
+  el('bp-panel-all').addEventListener('click', toggleAllShelves);
 
   function hints() {
     const item = (button, text, keyName) => `<span>${pad.active ? padGlyph(button) : `<kbd class="bp-key">${keyName}</kbd>`}${text}</span>`;
@@ -418,7 +433,7 @@
     if (blocked()) return;
     const k = e.key;
     if (panelOn) {
-      const what = { ArrowUp: 'up', ArrowDown: 'down', Enter: 'toggle', ' ': 'toggle', Escape: 'close', Backspace: 'close', s: 'close', S: 'close' }[k];
+      const what = { ArrowUp: 'up', ArrowDown: 'down', ArrowLeft: 'left', ArrowRight: 'right', Enter: 'toggle', ' ': 'toggle', a: 'all', A: 'all', Escape: 'close', Backspace: 'close', s: 'close', S: 'close' }[k];
       if (what) { e.preventDefault(); e.stopImmediatePropagation(); panelKey(what); }
       return;
     }
@@ -466,7 +481,7 @@
     const dialog = document.querySelector('dialog[open]');
     if (!on) { if ((n === 'Start' || n === 'Home') && !dialog) open(); return; }
     if (dialog?.id === 'inspect' && window.inspectPad) { window.inspectPad(n); return; }
-    if (panelOn) { panelKey({ up: 'up', down: 'down', A: 'toggle', B: 'close', Y: 'close', Start: 'close' }[n]); return; }
+    if (panelOn) { panelKey({ up: 'up', down: 'down', left: 'left', right: 'right', A: 'toggle', X: 'all', B: 'close', Y: 'close', Start: 'close' }[n]); return; }
     if (n === 'Y' && !dialog) { openPanel(); return; }
     if (dialog) {
       const target = dialog.contains(document.activeElement) ? document.activeElement : dialog;

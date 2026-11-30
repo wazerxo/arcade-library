@@ -9,7 +9,7 @@ body.bp-on { overflow: hidden; }
 .bp-shade { position: absolute; inset: 0; background: radial-gradient(ellipse at 50% 40%, transparent 30%, rgba(4,5,8,.75)), linear-gradient(rgba(4,5,8,.35), rgba(4,5,8,.2) 40%, rgba(4,5,8,.85)); }
 
 /* Top bar */
-.bp-top { position: absolute; top: 0; left: 0; right: 0; height: 68px; display: flex; align-items: center; gap: 28px; padding: 0 40px; z-index: 3; }
+.bp-top { position: absolute; top: 0; left: 0; right: 0; height: 68px; display: flex; align-items: center; gap: 28px; padding: 0 40px; z-index: 3; background: linear-gradient(#07080b 60%, rgba(7,8,11,.9) 80%, rgba(7,8,11,0)); }
 .bp-logo { display: flex; align-items: center; gap: 10px; font-size: 15px; font-weight: 800; letter-spacing: 2px; flex: none; }
 .bp-tabs { flex: 1; min-width: 0; display: flex; gap: 4px; overflow: hidden; mask: linear-gradient(90deg, transparent, #000 40px, #000 calc(100% - 40px), transparent); padding: 0 40px; }
 .bp-tabs button { flex: none; padding: 7px 14px; border-radius: 8px; font-size: 13px; font-weight: 800; letter-spacing: .5px; color: var(--muted); background: none; border: 0; cursor: pointer; transition: background .2s, color .2s; }
@@ -96,16 +96,19 @@ body.bp-on { overflow: hidden; }
 .bp-shelves-button:hover { background: rgba(255,255,255,.14); }
 .bp-panel { position: absolute; inset: 0; z-index: 5; display: grid; place-items: center; background: rgba(3,4,6,.72); backdrop-filter: blur(8px); }
 .bp-panel.hidden { display: none; }
-.bp-panel-card { width: min(520px, calc(100% - 40px)); max-height: calc(100% - 120px); display: flex; flex-direction: column; padding: 26px; border-radius: 14px; background: #14161b; box-shadow: 0 0 0 1px rgba(255,255,255,.08), 0 30px 80px rgba(0,0,0,.6); }
+.bp-panel-card { width: min(760px, calc(100vw - 40px)); max-height: min(640px, calc(100vh - 140px)); display: flex; flex-direction: column; padding: 26px; border-radius: 14px; background: #14161b; box-shadow: 0 0 0 1px rgba(255,255,255,.08), 0 30px 80px rgba(0,0,0,.6); }
 .bp-panel-eyebrow { font-size: 11px; font-weight: 800; letter-spacing: 1.5px; color: var(--muted); }
-.bp-panel-card h2 { margin: 4px 0 16px; font-size: 24px; font-weight: 800; color: var(--bright); }
-.bp-panel-list { flex: 1; min-height: 0; overflow: auto; display: flex; flex-direction: column; gap: 3px; padding-right: 4px; }
-.bp-panel-list button { display: flex; align-items: center; gap: 12px; padding: 10px 12px; border: 0; border-radius: 8px; background: none; color: var(--text); font: inherit; font-size: 15px; font-weight: 700; text-align: left; cursor: pointer; }
+.bp-panel-head { display: flex; align-items: center; gap: 16px; margin: 4px 0 14px; }
+.bp-panel-card h2 { margin: 0 auto 0 0; font-size: 22px; font-weight: 800; color: var(--bright); }
+.bp-panel-all { display: flex; align-items: center; gap: 8px; flex: none; padding: 6px 12px; border-radius: 8px; border: 1px solid rgba(255,255,255,.16); background: rgba(255,255,255,.06); color: var(--bright); font-size: 11px; font-weight: 800; letter-spacing: .8px; cursor: pointer; }
+.bp-panel-all:hover { background: rgba(255,255,255,.14); }
+.bp-panel-list { flex: 1; min-height: 0; overflow: auto; display: grid; grid-template-columns: 1fr 1fr; align-content: start; gap: 2px 10px; padding-right: 4px; }
+.bp-panel-list button { display: flex; align-items: center; gap: 10px; padding: 7px 10px; min-width: 0; border: 0; border-radius: 8px; background: none; color: var(--text); font: inherit; font-size: 13px; font-weight: 700; text-align: left; cursor: pointer; }
 .bp-panel-list button:hover, .bp-panel-list button.at { background: rgba(255,255,255,.1); color: var(--bright); }
 .bp-panel-list button.at { box-shadow: inset 0 0 0 2px rgba(255,255,255,.35); }
-.bp-panel-list span { flex: 1; }
+.bp-panel-list span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .bp-panel-list small { color: var(--muted); font-size: 12px; font-weight: 600; }
-.bp-tick { flex: none; width: 20px; height: 20px; border-radius: 5px; border: 2px solid rgba(255,255,255,.35); display: grid; place-items: center; font-style: normal; }
+.bp-tick { flex: none; width: 17px; height: 17px; border-radius: 5px; border: 2px solid rgba(255,255,255,.35); display: grid; place-items: center; font-style: normal; }
 .bp-tick.on { background: var(--accent); border-color: var(--accent); }
 .bp-tick.on::after { content: '✓'; color: #fff; font-size: 13px; font-weight: 800; }
 .bp-panel-hint { display: flex; gap: 22px; margin-top: 16px; font-size: 12px; font-weight: 800; letter-spacing: 1px; }

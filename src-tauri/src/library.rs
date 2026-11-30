@@ -463,6 +463,35 @@ fn path_size(target: &Path) -> std::io::Result<u64> {
 }
 
 /// File facts for the game page.
+/// For the Storage page: each game's size on disk (by title; null when its file is missing), and the space on
+/// the drive of the ROM folder.
+/// Takes (title, path) pairs, so the library isn't locked while thousands of files are measured.
+pub fn storage(games: &[(String, Option<String>)], root: &str) -> Value {
+    let sizes: Map<String, Value> = games
+        .iter()
+        .map(|(title, path)| (title.clone(), path.as_deref().and_then(|p| path_size(Path::new(p)).ok()).map(Value::from).unwrap_or(Value::Null)))
+        .collect();
+    let (free, total) = disk_space(root).unwrap_or((0, 0));
+    json!({ "sizes": sizes, "root": root, "free": free, "total": total })
+}
+#[cfg(windows)]
+fn disk_space(dir: &str) -> Option<(u64, u64)> {
+    use std::os::windows::ffi::OsStrExt;
+    use windows_sys::Win32::Storage::FileSystem::GetDiskFreeSpaceExW;
+    if dir.is_empty() {
+        return None;
+    }
+    let wide: Vec<u16> = std::ffi::OsStr::new(dir).encode_wide().chain([0]).collect();
+    let (mut free, mut total, mut all_free) = (0u64, 0u64, 0u64);
+    // SAFETY: a nul-terminated path and three out-pointers to u64s
+    let ok = unsafe { GetDiskFreeSpaceExW(wide.as_ptr(), &mut free, &mut total, &mut all_free) };
+    (ok != 0).then_some((free, total))
+}
+#[cfg(not(windows))]
+fn disk_space(_: &str) -> Option<(u64, u64)> {
+    None
+}
+
 pub fn details(db: &Db, title: &str) -> Value {
     let Some(game) = db.game(title).cloned() else { return Value::Null };
     let emulators = emulator_paths(db, &game);
@@ -660,37 +689,51 @@ pub fn recycle(paths: &[PathBuf], hwnd: isize) -> Result<(), String> {
 /// Takes a game out of the library and returns how many removed games scans now skip. With delete_files
 /// its files go to the Recycle Bin; without, they stay and later scans skip the game until it's brought back.
 pub fn delete_game(st: &AppState, title: &str, delete_files: bool, hwnd: isize) -> Result<usize, String> {
-    let (path, root) = {
+    if st.db().game(title).is_none() {
+        return Err("This game is not in your library.".into());
+    }
+    delete_games(st, &[title.to_string()], delete_files, hwnd)
+}
+
+/// Takes games out of the library. With delete_files their files go to the Recycle Bin (all in one go);
+/// without, they're remembered as removed so scans skip them. Returns how many removed games are remembered.
+pub fn delete_games(st: &AppState, titles: &[String], delete_files: bool, hwnd: isize) -> Result<usize, String> {
+    let wanted: HashSet<&str> = titles.iter().map(String::as_str).collect();
+    let (paths, root) = {
         let db = st.db();
-        let game = db.game(title).ok_or("This game is not in your library.")?;
-        (game.path().map(PathBuf::from), PathBuf::from(db.rom_root()))
+        let paths: Vec<PathBuf> = db.games.iter().filter(|g| wanted.contains(g.title())).filter_map(|g| g.path().map(PathBuf::from)).collect();
+        (paths, PathBuf::from(db.rom_root()))
     };
     if !delete_files {
         let mut db = st.db();
         let mut list = removed_paths(&db);
-        if let Some(p) = &path {
-            list.push(path_key(&p.to_string_lossy()));
-        }
+        list.extend(paths.iter().map(|p| path_key(&p.to_string_lossy())));
         db.extra.insert("removedGames".into(), json!(list));
-        db.games.retain(|g| g.title() != title);
-        db.recent.retain(|t| t != title);
+        db.games.retain(|g| !wanted.contains(g.title()));
+        db.recent.retain(|t| !wanted.contains(t.as_str()));
         st.write(&db);
         return Ok(list.len());
     }
-    if let Some(path) = path.filter(|p| p.exists()) {
-        let targets = delete_targets(&path, &root)?;
+    let mut targets = Vec::new();
+    for path in paths.iter().filter(|p| p.exists()) {
+        targets.extend(delete_targets(path, &root)?);
+    }
+    if !targets.is_empty() {
         recycle(&targets, hwnd)?;
-        // A game kept in its own folder: remove that folder too once it's empty.
+    }
+    // A game kept in its own folder: remove that folder too once it's empty.
+    for path in &paths {
         if let Some(dir) = path.parent().filter(|d| d.strip_prefix(&root).is_ok_and(|r| r.components().count() >= 2)) {
             let _ = fs::remove_dir(dir);
         }
     }
     let mut db = st.db();
-    db.games.retain(|g| g.title() != title);
-    db.recent.retain(|t| t != title);
+    db.games.retain(|g| !wanted.contains(g.title()));
+    db.recent.retain(|t| !wanted.contains(t.as_str()));
     st.write(&db);
     Ok(removed_paths(&db).len())
 }
+
 
 /// The games removed from the library while their files were kept, which scans skip.
 pub fn removed_paths(db: &Db) -> Vec<String> {

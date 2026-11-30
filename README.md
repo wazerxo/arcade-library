@@ -49,6 +49,10 @@ When a scan finds more than 10 new games, Arcade asks before adding them: **Add 
 
 In the sidebar, right-click a console and choose **Remove from sidebar** to hide it; **New collection › Console** brings it back.
 
+### Storage
+
+**STORAGE** in the top bar shows how much space each console's games take, biggest first. Pick a console to see its games with their size, last played and playtime (sorted by size, name, last played or most played), tick them (or **Select all**), and **Remove from library** or **Delete files** (to the Recycle Bin) in one go.
+
 To take a game out, right-click it and choose **Delete game**. Tick **Also delete the game's files** to send them to the Recycle Bin; otherwise the files stay and scans skip the game until you press **Bring them back** in Settings. **F11** switches full screen on and off.
 
 ## Playtime
@@ -82,7 +86,7 @@ Pressing Play shows a short launch screen in the console's colours, with the gam
 
 **BIG PICTURE** in the top bar, or the **PS** / **Xbox** button on a controller, shows your games as boxes on shelves, one shelf per console, for playing from the couch. The selected box slides off the shelf and turns to show its cover. Real spines come from the box scans above, which Big Picture downloads in the background for games that don't have them yet.
 
-- **Shelves** (△ / Y, or **S**) chooses which consoles get a shelf, and whether Recently played is shown.
+- **Shelves** (△ / Y, or **S**) chooses which consoles get a shelf, and whether Recently played is shown; □ / X (or **A**) unticks or ticks them all.
 - Controller: d-pad or stick to move, **L1 / R1** (**LB / RB**) to change shelf, **✕** (**A**) to open the box in Inspect, **□** (**X**) to play, **○** (**B**) to leave. Inspect works with the controller too, and the button hints switch to your controller's buttons once you use it.
 - Keyboard: arrows, **Enter** to open, **Space** to play, **Esc** to leave.
 - Arcade reads PlayStation (DualShock 4, DualSense) and Xbox-style controllers itself, so they work even when the window can't see them, and the home button brings Arcade to the front. While a game Arcade started is running, the controller is left to the game.

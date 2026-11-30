@@ -22,6 +22,8 @@
       gameDetails: title => invoke('game_details', { title }),
       showInFolder: title => invoke('show_in_folder', { title }),
       deleteGame: (title, deleteFiles) => invoke('delete_game', { title, deleteFiles: !!deleteFiles }),
+      deleteGames: (titles, deleteFiles) => invoke('delete_games', { titles, deleteFiles: !!deleteFiles }),
+      storage: () => invoke('storage'),
       restoreRemoved: () => invoke('restore_removed'),
       igdbSetKeys: keys => invoke('igdb_set_keys', { clientId: keys?.clientId ?? '', clientSecret: keys?.clientSecret ?? '' }),
       igdbFetch: options => invoke('igdb_fetch', { onlyMissing: options?.onlyMissing ?? true }),
@@ -53,7 +55,7 @@
     document.addEventListener('contextmenu', e => { if (!e.target.closest?.('input, textarea')) e.preventDefault(); });
   }
   // consoles.js and stats.js (used by app.js), app.js, then inspect.js, which builds on it.
-  for (const src of ['consoles.js', 'stats.js', 'app.js', 'picker.js', 'inspect.js', 'bigpicture.js', 'boot.js', 'selects.js', 'update.js']) {
+  for (const src of ['consoles.js', 'stats.js', 'app.js', 'picker.js', 'storage.js', 'inspect.js', 'bigpicture.js', 'boot.js', 'selects.js', 'update.js']) {
     const script = document.createElement('script');
     script.src = src;
     script.async = false;
