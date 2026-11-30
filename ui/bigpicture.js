@@ -344,10 +344,9 @@
       return `<button type="button" class="${i === panelAt ? 'at' : ''}" data-shelf="${esc(p)}"><i class="bp-tick ${hiddenShelves.has(p) ? '' : 'on'}"></i><span>${esc(p)}</span><small>${count.toLocaleString()}</small></button>`;
     }).join('');
     el('bp-panel-list').querySelector('.at')?.scrollIntoView({ block: 'nearest' });
-    const item = (button, text, keyName) => `<span>${pad.active ? padGlyph(button) : `<kbd class="bp-key">${keyName}</kbd>`}${text}</span>`;
     const allOn = list.every(p => !hiddenShelves.has(p));
     el('bp-panel-all').innerHTML = `${pad.active ? padGlyph('X') : '<kbd class="bp-key">A</kbd>'}${allOn ? 'UNTICK ALL' : 'TICK ALL'}`;
-    el('bp-panel-hint').innerHTML = item('A', 'SHOW / HIDE', 'Enter') + item('X', allOn ? 'UNTICK ALL' : 'TICK ALL', 'A') + item('B', 'DONE', 'Esc');
+    el('bp-panel-hint').innerHTML = hintItem('A', 'SHOW / HIDE', 'Enter') + hintItem('X', allOn ? 'UNTICK ALL' : 'TICK ALL', 'A') + hintItem('B', 'DONE', 'Esc');
   }
   function saveShelves() {
     try { localStorage.setItem('arcade.bpHidden', JSON.stringify([...hiddenShelves])); } catch {}
@@ -381,12 +380,16 @@
   el('bp-panel-list').addEventListener('click', e => { const b = e.target.closest('[data-shelf]'); if (b) { panelAt = allConsoles().indexOf(b.dataset.shelf); toggleShelf(b.dataset.shelf); } });
   el('bp-panel').addEventListener('click', e => { if (e.target.id === 'bp-panel') closePanel(); });
   el('bp-shelves-button').addEventListener('click', openPanel);
+  for (const bar of ['bp-hints', 'bp-panel-hint']) {
+    el(bar).addEventListener('click', e => { const b = e.target.closest('[data-hint]'); if (b) { e.stopPropagation(); padPress(b.dataset.hint); } });
+  }
   el('bp-panel-all').addEventListener('click', toggleAllShelves);
 
+  // A hint: the controller's button or the key, and what it does. Clicking it does the same.
+  const hintItem = (button, text, keyName) => `<button type="button" class="bp-hint" data-hint="${button}">${pad.active ? padGlyph(button) : `<kbd class="bp-key">${keyName}</kbd>`}${text}</button>`;
   function hints() {
-    const item = (button, text, keyName) => `<span>${pad.active ? padGlyph(button) : `<kbd class="bp-key">${keyName}</kbd>`}${text}</span>`;
-    el('bp-hints').innerHTML = `<span>${pad.active ? padGlyph('LB') + padGlyph('RB') : '<kbd class="bp-key">↑ ↓</kbd>'}SHELF</span><span class="bp-gap"></span>`
-      + item('A', 'OPEN', 'Enter') + item('X', 'PLAY', 'Space') + item('Y', 'SHELVES', 'S') + item('B', 'EXIT', 'Esc');
+    el('bp-hints').innerHTML = `<span class="bp-hint-pair"><button type="button" class="bp-hint" data-hint="LB" title="Shelf above">${pad.active ? padGlyph('LB') : '<kbd class="bp-key">↑</kbd>'}</button><button type="button" class="bp-hint" data-hint="RB" title="Shelf below">${pad.active ? padGlyph('RB') : '<kbd class="bp-key">↓</kbd>'}</button>SHELF</span><span class="bp-gap"></span>`
+      + hintItem('A', 'OPEN', 'Enter') + hintItem('X', 'PLAY', 'Space') + hintItem('Y', 'SHELVES', 'S') + hintItem('B', 'EXIT', 'Esc');
   }
 
   // ---------- Controller or keyboard ----------

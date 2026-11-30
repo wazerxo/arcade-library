@@ -75,6 +75,11 @@ body.bp-on { overflow: hidden; }
 /* Button hints */
 .bp-hints { position: absolute; left: 0; right: 0; bottom: 0; height: 58px; padding: 0 40px; display: flex; align-items: center; gap: 28px; z-index: 3; background: rgba(5,6,9,.8); backdrop-filter: blur(10px); font-size: 13px; font-weight: 800; letter-spacing: 1px; }
 .bp-hints span { display: flex; align-items: center; gap: 9px; }
+.bp-hint { display: flex; align-items: center; gap: 9px; padding: 6px 10px; margin: 0 -10px; border: 0; border-radius: 8px; background: none; color: inherit; font: inherit; letter-spacing: inherit; cursor: pointer; }
+.bp-hint:hover { background: rgba(255,255,255,.1); color: var(--bright); }
+.bp-hint-pair { gap: 4px !important; }
+.bp-hint-pair .bp-hint { margin: 0; padding: 4px; }
+.bp-hint-pair .bp-hint:last-of-type { margin-right: 6px; }
 .bp-gap { flex: 1; }
 .bp-chip { display: inline-grid; place-items: center; min-width: 32px; height: 22px; padding: 0 6px; border-radius: 6px; background: rgba(255,255,255,.14); color: var(--bright); font-size: 11px; font-weight: 800; font-style: normal; letter-spacing: .5px; }
 .bp-key { display: inline-grid; place-items: center; min-width: 26px; height: 22px; padding: 0 7px; border-radius: 5px; background: rgba(255,255,255,.14); color: var(--bright); font-size: 11px; font-weight: 700; font-style: normal; letter-spacing: 0; }
@@ -113,3 +118,4 @@ body.bp-on { overflow: hidden; }
 .bp-tick.on::after { content: '✓'; color: #fff; font-size: 13px; font-weight: 800; }
 .bp-panel-hint { display: flex; gap: 22px; margin-top: 16px; font-size: 12px; font-weight: 800; letter-spacing: 1px; }
 .bp-panel-hint span { display: flex; align-items: center; gap: 8px; }
+.bp-panel-hint .bp-hint { gap: 8px; margin: 0; padding: 5px 9px; }
