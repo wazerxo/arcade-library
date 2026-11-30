@@ -16,6 +16,25 @@
     'PS3': { w: 135, h: 171, d: 13, plastic: '#121317', inside: '#1d1e23', media: 'disc', disc: 120, label: 'PlayStation 3' },
     'Xbox': { w: 135, h: 190, d: 14, plastic: '#131513', inside: '#1e211e', media: 'disc', disc: 120, label: 'XBOX' },
     'Xbox 360': { w: 135, h: 190, d: 14, plastic: '#4c9a2a', inside: '#3f8423', media: 'disc', disc: 120, label: 'XBOX 360' },
+    // RetroArch consoles: cartridge games in cardboard boxes (or plastic clamshells for Sega), discs in jewel cases
+    'NES': { w: 127, h: 178, d: 30, plastic: '#141414', inside: '#d9d4c7', media: 'cart', cart: { w: 120, h: 133, color: '#8d8d92', x: .03, y: .12 }, label: 'NES' },
+    'Famicom Disk System': { w: 100, h: 125, d: 12, plastic: '#c9a227', inside: '#e8d9a8', light: true, media: 'cart', cart: { w: 76, h: 90, color: '#d4b13a', x: .12, y: .14 }, label: 'DISK SYSTEM' },
+    'SNES': { w: 180, h: 128, d: 38, plastic: '#d6d6dc', inside: '#e6e4dc', light: true, media: 'cart', cart: { w: 136, h: 87, color: '#9fa0a8', x: .12, y: .16 }, label: 'SUPER NINTENDO' },
+    'Satellaview': { w: 180, h: 128, d: 38, plastic: '#d6d6dc', inside: '#e6e4dc', light: true, media: 'cart', cart: { w: 64, h: 48, color: '#5a5f6a', x: .32, y: .3 }, label: 'SATELLAVIEW' },
+    'N64': { w: 180, h: 128, d: 38, plastic: '#141414', inside: '#d9d4c7', media: 'cart', cart: { w: 116, h: 75, color: '#55565c', x: .18, y: .2 }, label: 'NINTENDO 64' },
+    'Game Boy': { w: 127, h: 127, d: 28, plastic: '#5b5f99', inside: '#e6e4dc', media: 'cart', cart: { w: 57, h: 65, color: '#9a9aa0', x: .28, y: .22 }, label: 'GAME BOY' },
+    'Game Boy Color': { w: 127, h: 127, d: 28, plastic: '#3f6fb4', inside: '#e6e4dc', media: 'cart', cart: { w: 57, h: 65, color: '#2b2b2f', x: .28, y: .22 }, label: 'GAME BOY COLOR' },
+    'Game Boy Advance': { w: 127, h: 127, d: 28, plastic: '#3a2f6e', inside: '#e6e4dc', media: 'cart', cart: { w: 57, h: 35, color: '#55576a', x: .28, y: .35 }, label: 'GAME BOY ADVANCE' },
+    'Virtual Boy': { w: 180, h: 128, d: 38, plastic: '#7d0d0d', inside: '#1b1b1b', media: 'cart', cart: { w: 70, h: 90, color: '#2b2b2b', x: .3, y: .14 }, label: 'VIRTUAL BOY' },
+    'Genesis': { w: 135, h: 190, d: 22, plastic: '#141414', inside: '#1f1f22', media: 'cart', cart: { w: 110, h: 67, color: '#1b1b1b', x: .09, y: .3 }, label: 'GENESIS' },
+    'Master System': { w: 135, h: 190, d: 22, plastic: '#141414', inside: '#1f1f22', media: 'cart', cart: { w: 100, h: 68, color: '#1b1b1b', x: .13, y: .3 }, label: 'MASTER SYSTEM' },
+    'Game Gear': { w: 127, h: 127, d: 22, plastic: '#141414', inside: '#1f1f22', media: 'cart', cart: { w: 60, h: 50, color: '#1b1b1b', x: .26, y: .3 }, label: 'GAME GEAR' },
+    'Sega 32X': { w: 135, h: 190, d: 22, plastic: '#141414', inside: '#1f1f22', media: 'cart', cart: { w: 110, h: 67, color: '#1b1b1b', x: .09, y: .3 }, label: '32X' },
+    'PS1': { w: 142, h: 125, d: 10, plastic: '#0e0e10', inside: '#1a1a1d', media: 'disc', disc: 120, label: 'PlayStation' },
+    'PC Engine': { w: 142, h: 125, d: 10, plastic: '#0e0e10', inside: '#1a1a1d', media: 'cart', cart: { w: 54, h: 85, color: '#c9c9cc', x: .31, y: .16 }, label: 'PC ENGINE' },
+    'Atari 2600': { w: 140, h: 180, d: 38, plastic: '#141414', inside: '#d9d4c7', media: 'cart', cart: { w: 80, h: 95, color: '#1b1b1b', x: .21, y: .2 }, label: 'ATARI 2600' },
+    'Arcade': { w: 135, h: 190, d: 14, plastic: '#1a1a1d', inside: '#26262a', media: 'disc', disc: 120, label: 'ARCADE' },
+    'Neo Geo': { w: 140, h: 190, d: 45, plastic: '#111', inside: '#1f1f22', media: 'cart', cart: { w: 120, h: 125, color: '#1b1b1b', x: .07, y: .15 }, label: 'NEO GEO' },
     'Other': { w: 135, h: 190, d: 14, plastic: '#202023', inside: '#29292d', media: 'disc', disc: 120, label: '' }
   };
   const desktop = () => !!window.arcade?.caseArt;

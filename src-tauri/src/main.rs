@@ -13,6 +13,7 @@ mod manuals;
 mod media;
 mod migrate;
 mod playtime;
+mod retro;
 mod secrets;
 mod sgdb;
 mod text;
@@ -99,8 +100,9 @@ async fn blocking<T: Send + 'static>(st: &Arc<AppState>, f: impl FnOnce(&AppStat
 async fn initial_data(st: St<'_>) -> Res<Value> {
     blocking(&st, |st| {
         let mut db = st.db();
+        let mut pending = Vec::new();
         if db.games.is_empty() {
-            library::scan_roms(st, &mut db);
+            pending = library::scan_roms(st, &mut db, library::Accept::Auto).pending;
         } else {
             library::import_playtime(st, &mut db);
             st.write(&db);
@@ -108,6 +110,7 @@ async fn initial_data(st: St<'_>) -> Res<Value> {
         json!({
             "games": db.games, "favorites": db.favorites, "recent": db.recent,
             "collections": db.collections, "settings": db.settings, "igdb": igdb::status(&db), "removed": library::removed_paths(&db).len(),
+            "pending": choices(pending),
         })
     })
     .await
@@ -124,9 +127,37 @@ async fn scan(st: St<'_>) -> Res<Value> {
         if !std::path::Path::new(&root).is_dir() {
             return Err(format!("The game folder could not be found: {root}"));
         }
-        Ok(json!(library::scan_roms(st, &mut db)))
+        Ok(scan_result(library::scan_roms(st, &mut db, library::Accept::Auto)))
     })
     .await?
+}
+
+/// A scan's answer: the library, and the new games held back for the player to pick from (more than
+/// library::NEW_LIMIT were found at once).
+fn scan_result(scan: library::Scan) -> Value {
+    json!({ "games": scan.games, "pending": choices(scan.pending) })
+}
+/// Games to pick from: just what the picker shows.
+fn choices(games: Vec<db::Game>) -> Value {
+    Value::Array(games.iter().map(|g| json!({ "title": g.title(), "platform": g.platform(), "path": g.path() })).collect())
+}
+
+/// Adds the games the player picked (by path), and remembers the others they were offered as skipped.
+#[tauri::command]
+async fn scan_add(st: St<'_>, add: Vec<String>, skip: Vec<String>) -> Res<Value> {
+    blocking(&st, move |st| {
+        let mut db = st.db();
+        library::skip_paths(&mut db, &skip);
+        let keys = library::key_set(&add);
+        scan_result(library::scan_roms(st, &mut db, library::Accept::Paths(&keys)))
+    })
+    .await
+}
+
+/// Every game in the ROM folders that isn't in the library, skipped ones included, to pick from by hand.
+#[tauri::command]
+async fn scan_choices(st: St<'_>) -> Res<Value> {
+    blocking(&st, |st| choices(library::not_in_library(&st.db()))).await
 }
 
 #[tauri::command]
@@ -246,7 +277,7 @@ async fn restore_removed(st: St<'_>) -> Res<Value> {
     blocking(&st, |st| {
         let mut db = st.db();
         db.extra.remove("removedGames");
-        json!(library::scan_roms(st, &mut db))
+        scan_result(library::scan_roms(st, &mut db, library::Accept::Auto))
     })
     .await
 }
@@ -588,6 +619,8 @@ fn main() {
         .setup(setup)
         .invoke_handler(tauri::generate_handler![
             initial_data,
+            scan_add,
+            scan_choices,
             scan,
             get_settings,
             save_settings,

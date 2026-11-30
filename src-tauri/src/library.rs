@@ -1,6 +1,7 @@
 // Scanning the ROM folders, launching games and timing how long they run.
 use crate::db::{iso, iso_now, Db, Game, GameExt};
 use crate::playtime::{self, ext_of};
+use crate::retro;
 use crate::text::re;
 use crate::AppState;
 use serde_json::{json, Map, Value};
@@ -129,7 +130,8 @@ fn file_deleted(path: &Path) -> bool {
     !path.exists() && path.ancestors().last().is_some_and(|drive| !drive.as_os_str().is_empty() && drive.exists())
 }
 
-pub fn scan_roms(st: &AppState, db: &mut Db) -> Vec<Game> {
+/// Every game in the ROM folders, except those removed from the library with their files kept.
+fn find_games(db: &Db) -> Vec<Game> {
     let root = PathBuf::from(db.rom_root());
     let folders = [
         ("3DS", "3DS"),
@@ -208,35 +210,191 @@ pub fn scan_roms(st: &AppState, db: &mut Db) -> Vec<Game> {
             found.push(new_game(title, platform, file));
         });
     }
+    found.extend(scan_retro(&root, &db.emulator("RetroArch")));
     // Skip games removed from the library with their files kept.
     let removed: HashSet<String> = removed_paths(db).into_iter().collect();
     found.retain(|g| g.path().is_none_or(|p| !removed.contains(&path_key(p))));
+    found
+}
+
+/// The RetroArch consoles: every folder in the ROM folder named after one (see retro.rs), one copy of each game.
+fn scan_retro(root: &Path, retroarch: &str) -> Vec<Game> {
+    // Folders inside ROM folders that hold an emulator's or frontend's extras, not games
+    const EXTRAS: &[&str] = &["images", "samples", "hi", "nvram", "diff", "inp", "memcard", "cfg", "artwork", "snap", "snaps", "cheat", "cheats", "mame2003", "mame2003-plus", "bios", "manuals", "videos", "media", "downloaded_images", "saves", "states"];
+    fn walk_games(dir: &Path, visit: &mut dyn FnMut(&Path)) {
+        for entry in sorted_entries(dir) {
+            let name = entry.file_name().to_string_lossy().to_lowercase();
+            let full = entry.path();
+            if full.is_dir() {
+                if !name.starts_with('.') && !EXTRAS.contains(&name.as_str()) {
+                    walk_games(&full, visit);
+                }
+            } else {
+                visit(&full);
+            }
+        }
+    }
+    let mut out = Vec::new();
+    if root.as_os_str().is_empty() || !root.is_dir() {
+        return out;
+    }
+    let dirs: Vec<(PathBuf, &retro::System)> = sorted_entries(root)
+        .into_iter()
+        .filter(|e| e.path().is_dir())
+        .filter_map(|e| Some((e.path(), retro::by_folder(&e.file_name().to_string_lossy())?)))
+        .collect();
+    // Arcade sets share short names (sf2.zip), so one arcade folder's gamelist names the others' games too
+    let mut arcade_names = HashMap::new();
+    for (dir, system) in &dirs {
+        if system.arcade {
+            arcade_names.extend(retro::gamelist(dir));
+        }
+    }
+    // Then RetroArch's own databases, for arcade games no gamelist names (read once each)
+    let rdb_dir = Path::new(retroarch).parent().map(|d| d.join("database").join("rdb"));
+    let mut rdbs: HashMap<&str, HashMap<String, String>> = HashMap::new();
+    for (dir, system) in dirs {
+        let names = retro::gamelist(&dir);
+        let mut db_names: Vec<&HashMap<String, String>> = Vec::new();
+        if let Some(rdb_dir) = rdb_dir.as_ref().filter(|_| system.arcade) {
+            for name in retro::databases(system.platform) {
+                rdbs.entry(name).or_insert_with(|| retro::rdb_names(&rdb_dir.join(format!("{name}.rdb"))));
+            }
+            db_names = retro::databases(system.platform).iter().filter_map(|n| rdbs.get(n)).collect();
+        }
+        // title (lower case) -> (how good a copy, file, title)
+        let mut best: HashMap<String, (i32, PathBuf, String)> = HashMap::new();
+        walk_games(&dir, &mut |file| {
+            let ext = ext_of(file);
+            if !system.extensions.contains(&ext.as_str()) || (system.arcade && !retro::arcade_game(file)) {
+                return;
+            }
+            // A .bin with a .cue beside it is a track of that disc
+            if ext == ".bin" && file.with_extension("cue").exists() {
+                return;
+            }
+            let file_name = file.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+            let lower = file_name.to_lowercase();
+            let named = names.get(&lower).or_else(|| if system.arcade { arcade_names.get(&lower) } else { None });
+            let title = match named {
+                Some(n) => n.clone(),
+                None => db_names.iter().find_map(|m| m.get(&lower)).map(|n| clean_name(n)).unwrap_or_else(|| clean_title(file)),
+            };
+            if title.is_empty() || SKIP_TITLE.is_match(&title) {
+                return;
+            }
+            // A playlist of a game's discs is the copy to keep
+            let score = retro::copy_score(&file_name) + if ext == ".m3u" { 100 } else { 0 };
+            let key = title.to_lowercase();
+            if best.get(&key).is_none_or(|(s, _, _)| score > *s) {
+                best.insert(key, (score, file.to_path_buf(), title));
+            }
+        });
+        let mut games: Vec<_> = best.into_values().collect();
+        games.sort_by(|a, b| a.2.to_lowercase().cmp(&b.2.to_lowercase()));
+        out.extend(games.into_iter().map(|(_, path, title)| new_game(title, system.platform, &path)));
+    }
+    out
+}
+
+/// Games found by a scan that aren't in the library yet. With more than NEW_LIMIT at once none is added and the
+/// player picks (the scan_add command); games left out then are remembered as skipped and not offered again.
+pub const NEW_LIMIT: usize = 10;
+pub enum Accept<'a> {
+    /// Add the new games when there are NEW_LIMIT or fewer
+    Auto,
+    /// Add exactly these (path keys)
+    Paths(&'a HashSet<String>),
+}
+pub struct Scan {
+    pub games: Vec<Game>,
+    /// New games held back for the player to pick from
+    pub pending: Vec<Game>,
+}
+
+pub fn skipped_paths(db: &Db) -> HashSet<String> {
+    db.extra.get("skippedGames").and_then(Value::as_array).map(|a| a.iter().filter_map(|v| v.as_str().map(String::from)).collect()).unwrap_or_default()
+}
+pub fn skip_paths(db: &mut Db, paths: &[String]) {
+    let mut all = skipped_paths(db);
+    all.extend(paths.iter().map(|p| path_key(p)));
+    let mut list: Vec<String> = all.into_iter().collect();
+    list.sort();
+    db.extra.insert("skippedGames".into(), json!(list));
+}
+pub fn key_set(paths: &[String]) -> HashSet<String> {
+    paths.iter().map(|p| path_key(p)).collect()
+}
+
+/// Games in the ROM folders that aren't in the library, skipped ones included (for picking games by hand).
+pub fn not_in_library(db: &Db) -> Vec<Game> {
+    let have: HashSet<String> = db.games.iter().filter_map(|g| g.path().map(path_key)).collect();
+    find_games(db).into_iter().filter(|g| g.path().is_some_and(|p| !have.contains(&path_key(p)))).collect()
+}
+
+pub fn scan_roms(st: &AppState, db: &mut Db, accept: Accept) -> Scan {
+    let found = find_games(db);
     // Keep what was saved about games that were already in the library.
     let old_by_path: HashMap<String, &Game> = db.games.iter().filter_map(|g| Some((path_key(g.path()?), g))).collect();
-    let mut result: Vec<Game> = found
-        .iter()
-        .map(|g| match g.path().and_then(|p| old_by_path.get(&path_key(p))) {
+    let skipped = skipped_paths(db);
+    let key_of = |g: &Game| g.path().map(path_key).unwrap_or_default();
+    let fresh: Vec<&Game> = found.iter().filter(|g| !old_by_path.contains_key(&key_of(g)) && !skipped.contains(&key_of(g))).collect();
+    let hold = matches!(accept, Accept::Auto) && fresh.len() > NEW_LIMIT;
+    let take = |g: &Game| match accept {
+        Accept::Auto => !hold && !skipped.contains(&key_of(g)),
+        Accept::Paths(set) => set.contains(&key_of(g)),
+    };
+    let pending: Vec<Game> = if hold { fresh.iter().map(|g| (*g).clone()).collect() } else { Vec::new() };
+    let mut added = HashSet::new();
+    let mut result: Vec<Game> = Vec::new();
+    for g in &found {
+        match old_by_path.get(&key_of(g)) {
             Some(old) => {
                 let mut m = (*old).clone();
                 for key in ["title", "platform", "path"] {
                     m.set(key, g[key].clone());
                 }
-                m
+                // A title made unique when it was added ("Tetris (Game Boy)") stays as it was
+                if retro::by_platform(g.platform()).is_some() && old.title().starts_with(g.title()) {
+                    m.set("title", old.title());
+                }
+                result.push(m);
             }
-            None => g.clone(),
-        })
-        .collect();
+            None if take(g) => {
+                added.insert(result.len());
+                result.push(g.clone());
+            }
+            None => {}
+        }
+    }
     // Keep games added by hand which are not in the scanned ROM folders, unless their file was deleted.
-    let found_keys: HashSet<String> = found.iter().filter_map(|g| g.path().map(path_key)).collect();
+    let found_keys: HashSet<String> = found.iter().map(key_of).collect();
     for old in &db.games {
         if old.path().is_none_or(|p| !found_keys.contains(&path_key(p)) && !file_deleted(Path::new(p))) {
             result.push(old.clone());
         }
     }
+    unique_titles(&mut result, &added);
     db.games = result;
     import_playtime(st, db);
     st.write(db);
-    db.games.clone()
+    Scan { games: db.games.clone(), pending }
+}
+
+/// Games are known by their title, so a new RetroArch game whose title another game already has gets its
+/// console added: "Tetris (Game Boy)".
+fn unique_titles(games: &mut [Game], added: &HashSet<usize>) {
+    let mut count: HashMap<String, usize> = HashMap::new();
+    for g in games.iter() {
+        *count.entry(g.title().to_lowercase()).or_default() += 1;
+    }
+    for i in added {
+        let g = &mut games[*i];
+        let (title, platform) = (g.title().to_string(), g.platform().to_string());
+        if count.get(&title.to_lowercase()).is_some_and(|n| *n > 1) && retro::by_platform(&platform).is_some() {
+            g.set("title", format!("{title} ({platform})"));
+        }
+    }
 }
 
 /// Pulls in the playtime each emulator records itself, and adds games played there to Recent.
@@ -284,7 +442,11 @@ pub fn emulator_name(executable: &str) -> String {
 }
 
 fn emulator_paths(db: &Db, game: &Game) -> Vec<String> {
-    let keys: Vec<&str> = if game.platform() == "Switch 2" { vec!["Switch 2 · Fritchii", "Switch 2 · Lichii"] } else { vec![game.platform()] };
+    let keys: Vec<&str> = match game.platform() {
+        "Switch 2" => vec!["Switch 2 · Fritchii", "Switch 2 · Lichii"],
+        p if retro::by_platform(p).is_some() => vec!["RetroArch"],
+        p => vec![p],
+    };
     keys.into_iter().map(|k| db.emulator(k)).filter(|p| !p.is_empty()).collect()
 }
 
@@ -333,6 +495,9 @@ pub fn launch(app: &AppHandle, st: &Arc<AppState>, title: &str, choice: Option<&
         "Switch 2" => "Switch 2 · Fritchii".to_string(),
         p => p.to_string(),
     };
+    // RetroArch consoles all run in RetroArch, each with its own core
+    let system = retro::by_platform(&platform);
+    let key = if system.is_some() { "RetroArch".to_string() } else { key };
     let executable = db.emulator(&key);
     if executable.is_empty() || !Path::new(&executable).exists() {
         return Err(format!("Set a valid {key} executable in Settings first."));
@@ -344,6 +509,10 @@ pub fn launch(app: &AppHandle, st: &Arc<AppState>, title: &str, choice: Option<&
         // --no-gui: RPCS3 boots straight into the game and closes with it. A disc folder boots from its EBOOT.BIN.
         "PS3" => vec!["--no-gui".to_string(), ps3_eboot(Path::new(&path)).map(|e| e.to_string_lossy().into_owned()).unwrap_or_else(|| path.clone())],
         "Xbox" => vec!["-dvd_path".to_string(), path.clone()],
+        _ if system.is_some() => {
+            let core = retro::core_path(&executable, &platform, &db.emulator(&format!("RetroArch core · {platform}")))?;
+            vec!["-L".to_string(), core, path.clone()]
+        }
         "RetroArch" => {
             let core = db.emulator("RetroArch core");
             if core.is_empty() || !Path::new(&core).exists() {

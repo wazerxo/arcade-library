@@ -34,6 +34,21 @@ Then, in Arcade’s **Settings**:
 
 Arcade doesn’t include any emulators or games.
 
+### Retro consoles through RetroArch
+
+Set **RetroArch** in Settings to `retroarch.exe`, and put each retro console's games in a subfolder named after it: `Nintendo Entertainment System` or `nes`, `Super Nintendo Entertainment System` or `snes`, `Nintendo 64` or `n64`, `Nintendo Game Boy Advance` or `gba`, `Sega Genesis` or `mega drive`, `ps1`, `Arcade`, `Neo Geo`, `Sega Naomi`, Atari, Commodore, Amstrad, WonderSwan, PC Engine and about 45 consoles in all (the full list is in `src-tauri/src/retro.rs`).
+
+- Each game starts in RetroArch with the best of that console's cores you have installed (cores come from RetroArch's **Online Updater › Core Downloader**).
+- When a game is there in several versions (USA, Europe, Japan, betas, hacks), one is kept: the released USA / World copy when there is one.
+- Arcade games (`sf2.zip`) get their full names from a `gamelist.xml` in the folder, or from RetroArch's own game databases.
+- Some consoles need BIOS files in RetroArch's `system` folder (Famicom Disk System, Intellivision, Neo Geo, Naomi, Atomiswave, PS1…).
+
+### Choosing which games to add
+
+When a scan finds more than 10 new games, Arcade asks before adding them: **Add all**, or **Choose games** to tick them by console, with a search. Games you leave out aren't offered again; **Choose games to add** in Settings lists every game in your folders that isn't in your library.
+
+In the sidebar, right-click a console and choose **Remove from sidebar** to hide it; **New collection › Console** brings it back.
+
 To take a game out, right-click it and choose **Delete game**. Tick **Also delete the game's files** to send them to the Recycle Bin; otherwise the files stay and scans skip the game until you press **Bring them back** in Settings. **F11** switches full screen on and off.
 
 ## Playtime
@@ -67,6 +82,7 @@ Pressing Play shows a short launch screen in the console's colours, with the gam
 
 **BIG PICTURE** in the top bar, or the **PS** / **Xbox** button on a controller, shows your games as boxes on shelves, one shelf per console, for playing from the couch. The selected box slides off the shelf and turns to show its cover. Real spines come from the box scans above, which Big Picture downloads in the background for games that don't have them yet.
 
+- **Shelves** (△ / Y, or **S**) chooses which consoles get a shelf, and whether Recently played is shown.
 - Controller: d-pad or stick to move, **L1 / R1** (**LB / RB**) to change shelf, **✕** (**A**) to open the box in Inspect, **□** (**X**) to play, **○** (**B**) to leave. Inspect works with the controller too, and the button hints switch to your controller's buttons once you use it.
 - Keyboard: arrows, **Enter** to open, **Space** to play, **Esc** to leave.
 - Arcade reads PlayStation (DualShock 4, DualSense) and Xbox-style controllers itself, so they work even when the window can't see them, and the home button brings Arcade to the front. While a game Arcade started is running, the controller is left to the game.

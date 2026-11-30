@@ -10,9 +10,10 @@
   root.innerHTML = `
     <div class="bp-bg" id="bp-bg-a"></div><div class="bp-bg" id="bp-bg-b"></div><div class="bp-shade"></div>
     <div class="bp-stage" id="bp-stage"><div class="bp-world" id="bp-world"></div></div>
-    <header class="bp-top"><div class="bp-logo"><span class="brand-mark">A</span> ARCADE</div><nav class="bp-tabs" id="bp-tabs"></nav><div class="bp-art" id="bp-art"></div><div class="bp-clock" id="bp-clock"></div></header>
+    <header class="bp-top"><div class="bp-logo"><span class="brand-mark">A</span> ARCADE</div><nav class="bp-tabs" id="bp-tabs"></nav><button type="button" class="bp-shelves-button" id="bp-shelves-button">SHELVES</button><div class="bp-art" id="bp-art"></div><div class="bp-clock" id="bp-clock"></div></header>
     <section class="bp-info" id="bp-info"></section>
     <footer class="bp-hints" id="bp-hints"></footer>
+    <div class="bp-panel hidden" id="bp-panel"><div class="bp-panel-card"><span class="bp-panel-eyebrow">SHELVES</span><h2>Choose the consoles to show</h2><div class="bp-panel-list" id="bp-panel-list"></div><div class="bp-panel-hint" id="bp-panel-hint"></div></div></div>
     <div class="bp-empty hidden" id="bp-empty">Your library is empty. Add a games folder in Settings, then come back.</div>`;
   document.body.appendChild(root);
   const el = id => document.getElementById(id), world = el('bp-world');
@@ -21,13 +22,23 @@
   const SWAP_BACK = 380;   // ms: how long a box takes to slide back onto the shelf (.bp-pose.back in the CSS)
 
   // ---------- Shelves ----------
+  // Consoles the player unticked in the Shelves panel (saved per PC)
+  let hiddenShelves = new Set();
+  try { hiddenShelves = new Set(JSON.parse(localStorage.getItem('arcade.bpHidden')) || []); } catch {}
+  const RECENT = 'Recently played';
+  const recentGames = () => recent.map(t => games.find(g => g.title === t)).filter(Boolean);
+  // The shelves the panel lists: Recently played (when there is something in it), then each console
+  function allConsoles() {
+    const have = new Set(games.map(g => g.platform));
+    return [...(recentGames().length ? [RECENT] : []), ...platforms.filter(p => have.has(p)), ...[...have].filter(p => !platforms.includes(p))];
+  }
   function collect() {
     const out = [], byPlatform = {};
-    const rec = recent.map(t => games.find(g => g.title === t)).filter(Boolean);
-    if (rec.length) out.push({ label: 'Recently played', games: rec });
+    const rec = recent.map(t => games.find(g => g.title === t)).filter(g => g && !hiddenShelves.has(g.platform));
+    if (rec.length && !hiddenShelves.has(RECENT)) out.push({ label: RECENT, games: rec });
     for (const g of games) (byPlatform[g.platform] ||= []).push(g);
     const order = [...platforms, ...Object.keys(byPlatform).filter(p => !platforms.includes(p))];
-    for (const p of order) if (byPlatform[p]?.length) out.push({ label: p, games: byPlatform[p].sort(bySideName) });
+    for (const p of order) if (byPlatform[p]?.length && !hiddenShelves.has(p)) out.push({ label: p, games: byPlatform[p].sort(bySideName) });
     return out;
   }
   // A DVD case is about a third of the screen's height
@@ -71,12 +82,16 @@
     </div>`;
   }
 
+  // Only the boxes around each shelf's selected game exist (NEAR on each side), so a shelf of thousands of games
+  // stays quick: the others are made as they come near and dropped as they move away.
+  const NEAR = 40;
   function build() {
     const keep = rows.length ? rows[ri]?.games[sel[ri]]?.title : null, keepLabel = rows[ri]?.label;
     rows = collect();
     el('bp-empty').classList.toggle('hidden', rows.length > 0);
     world.innerHTML = '';
     pulled = null;
+    returning.clear();
     if (!rows.length) { el('bp-info').innerHTML = ''; return; }
     // Come back to the same shelf and game, or start on the first shelf
     ri = Math.max(0, rows.findIndex(r => r.label === keepLabel));
@@ -84,25 +99,28 @@
     const shelves = document.createElement('div');
     shelves.className = 'bp-shelves';
     rows.forEach((r, i) => {
-      const tallest = Math.max(...r.games.map(g => dims(g).h));
+      r.dims = r.games.map(dims);
+      const tallest = Math.max(...r.dims.map(m => m.h));
       const row = document.createElement('div');
       row.className = 'bp-row';
       row.style.height = `${tallest + 92}px`;
-      row.innerHTML = `<div class="bp-label"><b>${esc(r.label)}</b><span>${r.games.length} ${r.games.length === 1 ? 'game' : 'games'}</span></div>
+      row.innerHTML = `<div class="bp-label"><b>${esc(r.label)}</b><span>${r.games.length.toLocaleString()} ${r.games.length === 1 ? 'game' : 'games'}</span></div>
         <div class="bp-track"></div><div class="bp-plank"><i class="bp-plank-top"></i><i class="bp-plank-front"></i></div>`;
-      const track = row.querySelector('.bp-track');
-      r.games.forEach((g, j) => {
-        const m = dims(g), slot = document.createElement('div');
-        slot.className = 'bp-slot';
-        slot.dataset.r = i; slot.dataset.i = j;
-        slot.innerHTML = `<div class="bp-pose" style="width:${m.w}px;height:${m.h}px;--w:${m.w}px;--h:${m.h}px;--d:${m.d}px">${spineHTML(g, m, 'flat')}</div>`;
-        Object.assign(slot, { _g: g, _m: m });
-        track.appendChild(slot);
-      });
+      row._slots = new Map();
       shelves.appendChild(row);
     });
     world.appendChild(shelves);
     update(true);
+  }
+  function makeSlot(row, i, j) {
+    const g = rows[i].games[j], m = rows[i].dims[j], slot = document.createElement('div');
+    slot.className = 'bp-slot';
+    slot.dataset.r = i; slot.dataset.i = j;
+    slot.innerHTML = `<div class="bp-pose" style="width:${m.w}px;height:${m.h}px;--w:${m.w}px;--h:${m.h}px;--d:${m.d}px">${spineHTML(g, m, 'flat')}</div>`;
+    Object.assign(slot, { _g: g, _m: m });
+    row._slots.set(j, slot);
+    row.querySelector('.bp-track').appendChild(slot);
+    return slot;
   }
 
   // Turns a slot's flat spine into a 3D box (pulled out) or back again. Only the box that was just put back
@@ -172,29 +190,37 @@
       const focused = i === ri;
       row.classList.toggle('dim', !focused);
       let x = 0, cx = 0;
-      for (const slot of row.querySelector('.bp-track').children) {
-        const j = +slot.dataset.i, m = slot._m, picked = focused && j === sel[i], out = picked && !browsing;
+      const from = Math.max(0, sel[i] - NEAR), to = sel[i] + NEAR;
+      for (const [j, slot] of row._slots) {
+        if ((j < from || j > to) && slot !== pulled && !returning.has(slot)) { slot.remove(); row._slots.delete(j); }
+      }
+      rows[i].dims.forEach((m, j) => {
+        const picked = focused && j === sel[i], out = picked && !browsing;
         const W = out ? m.w + 90 : m.d + 3;
+        if (j === sel[i]) cx = x + W / 2;
+        const slot = row._slots.get(j) || (j >= from && j <= to ? makeSlot(row, i, j) : null);
+        if (!slot) { x += W; return; }
         slot.style.left = `${x}px`;
         slot.style.width = `${W}px`;
         const pose = slot.firstElementChild;
         pose.style.left = `${(W - m.w) / 2}px`;
         // A flat spine faces front as it is; a 3D box shows its spine when turned a quarter
         if (!out && slot !== pulled && !returning.has(slot)) pose.style.transform = picked ? 'translateZ(30px) translateY(-14px)' : '';
-        if (j === sel[i]) cx = x + W / 2;
         x += W;
-      }
+      });
       row.querySelector('.bp-track').style.transform = `translateX(${-cx}px)`;
       if (focused) focusY = y + row.offsetHeight * .56;
       y += row.offsetHeight;
     });
     shelves.style.transform = `translateY(${innerHeight * .44 - focusY}px)`;
-    pull(browsing ? null : shelves.children[ri].querySelector(`.bp-slot[data-i="${sel[ri]}"]`));
+    pull(browsing ? null : shelves.children[ri]._slots.get(sel[ri]) || null);
     if (instant) requestAnimationFrame(() => requestAnimationFrame(() => world.classList.remove('still')));
     info();
   }
 
   function info() {
+    clearTimeout(artTimer);
+    artTimer = setTimeout(fetchMissingArt, 400);
     const g = current();
     if (!g) return;
     const r = rows[ri];
@@ -220,30 +246,36 @@
   // Games whose box scans were never looked up get them in the background, one at a time, shelf by shelf, so the
   // spines turn into the real ones. The desktop app saves what it finds (or that there is nothing) in the library,
   // so each game is only looked up once. It carries on when Big Picture is closed.
-  let artQueue = [], artBusy = false, artDone = 0;
+  let artQueue = [], artBusy = false, artTimer = 0;
+  // Only games near the selection are looked up (ART_NEAR on each side, nearest first), and the list follows the
+  // selection, so a shelf of thousands never queues thousands of downloads.
+  const ART_NEAR = 15;
   function fetchMissingArt() {
-    if (!window.arcade?.caseArt) return;
-    const seen = new Set(artQueue);
-    for (const r of collect()) for (const g of r.games) if (!g.caseArt && !seen.has(g.title)) { seen.add(g.title); artQueue.push(g.title); }
+    if (!window.arcade?.caseArt || !rows.length) return;
+    const r = rows[ri], at = sel[ri], want = [];
+    for (let d = 0; d <= ART_NEAR; d++) for (const j of d ? [at + d, at - d] : [at]) {
+      const g = r.games[j];
+      if (g && !g.caseArt && !want.includes(g.title)) want.push(g.title);
+    }
+    artQueue = want;
     artStatus();
     if (!artBusy) nextArt();
   }
   async function nextArt() {
     const title = artQueue.shift();
-    if (!title) { artBusy = false; artDone = 0; artStatus(); return; }
+    if (!title) { artBusy = false; artStatus(); return; }
     artBusy = true;
     try {
       const found = await window.arcade.caseArt(title, false);
       const game = games.find(x => x.title === title);
       if (game && found) { game.caseArt = found; repaint(game); }
     } catch (error) { console.warn(`Box scans for ${title}:`, error); }
-    artDone++;
     artStatus();
     setTimeout(nextArt, 250);
   }
   function artStatus() {
     const left = artQueue.length + (artBusy ? 1 : 0);
-    el('bp-art').textContent = left ? `Getting box art · ${artDone} / ${artDone + left}` : '';
+    el('bp-art').textContent = left ? `Getting box art · ${left} left` : '';
   }
   // Redraws a game's boxes on the shelves with its new scans.
   function repaint(game) {
@@ -283,6 +315,7 @@
   }
   function close() {
     if (!on) return;
+    if (panelOn) { panelOn = false; el('bp-panel').classList.add('hidden'); }
     on = false;
     clearInterval(clockTimer);
     root.classList.add('hidden');
@@ -290,10 +323,55 @@
     world.innerHTML = '';
   }
   // The hints show the controller's own buttons after a controller was used, and keys after the keyboard or mouse.
+  // ---------- Shelves panel ----------
+  let panelOn = false, panelAt = 0, panelChanged = false;
+  function openPanel() {
+    panelOn = true; panelAt = 0; panelChanged = false;
+    el('bp-panel').classList.remove('hidden');
+    drawPanel();
+  }
+  function closePanel() {
+    panelOn = false;
+    el('bp-panel').classList.add('hidden');
+    if (panelChanged) build();
+    hints();
+  }
+  function drawPanel() {
+    const list = allConsoles();
+    panelAt = Math.max(0, Math.min(list.length - 1, panelAt));
+    el('bp-panel-list').innerHTML = list.map((p, i) => {
+      const count = p === RECENT ? recentGames().length : games.filter(g => g.platform === p).length;
+      return `<button type="button" class="${i === panelAt ? 'at' : ''}" data-shelf="${esc(p)}"><i class="bp-tick ${hiddenShelves.has(p) ? '' : 'on'}"></i><span>${esc(p)}</span><small>${count.toLocaleString()}</small></button>`;
+    }).join('');
+    el('bp-panel-list').querySelector('.at')?.scrollIntoView({ block: 'nearest' });
+    const item = (button, text, keyName) => `<span>${pad.active ? padGlyph(button) : `<kbd class="bp-key">${keyName}</kbd>`}${text}</span>`;
+    el('bp-panel-hint').innerHTML = item('A', 'SHOW / HIDE', 'Enter') + item('B', 'DONE', 'Esc');
+  }
+  function toggleShelf(p) {
+    const shown = allConsoles().filter(c => !hiddenShelves.has(c));
+    if (!hiddenShelves.has(p) && shown.length === 1) return; // keep at least one shelf
+    hiddenShelves.has(p) ? hiddenShelves.delete(p) : hiddenShelves.add(p);
+    try { localStorage.setItem('arcade.bpHidden', JSON.stringify([...hiddenShelves])); } catch {}
+    panelChanged = true;
+    drawPanel();
+  }
+  function panelKey(k) {
+    const list = allConsoles();
+    if (k === 'up') panelAt = (panelAt - 1 + list.length) % list.length;
+    else if (k === 'down') panelAt = (panelAt + 1) % list.length;
+    else if (k === 'toggle') return toggleShelf(list[panelAt]);
+    else if (k === 'close') return closePanel();
+    else return;
+    drawPanel();
+  }
+  el('bp-panel-list').addEventListener('click', e => { const b = e.target.closest('[data-shelf]'); if (b) { panelAt = allConsoles().indexOf(b.dataset.shelf); toggleShelf(b.dataset.shelf); } });
+  el('bp-panel').addEventListener('click', e => { if (e.target.id === 'bp-panel') closePanel(); });
+  el('bp-shelves-button').addEventListener('click', openPanel);
+
   function hints() {
     const item = (button, text, keyName) => `<span>${pad.active ? padGlyph(button) : `<kbd class="bp-key">${keyName}</kbd>`}${text}</span>`;
     el('bp-hints').innerHTML = `<span>${pad.active ? padGlyph('LB') + padGlyph('RB') : '<kbd class="bp-key">↑ ↓</kbd>'}SHELF</span><span class="bp-gap"></span>`
-      + item('A', 'OPEN', 'Enter') + item('X', 'PLAY', 'Space') + item('B', 'EXIT', 'Esc');
+      + item('A', 'OPEN', 'Enter') + item('X', 'PLAY', 'Space') + item('Y', 'SHELVES', 'S') + item('B', 'EXIT', 'Esc');
   }
 
   // ---------- Controller or keyboard ----------
@@ -339,6 +417,12 @@
   addEventListener('keydown', e => {
     if (blocked()) return;
     const k = e.key;
+    if (panelOn) {
+      const what = { ArrowUp: 'up', ArrowDown: 'down', Enter: 'toggle', ' ': 'toggle', Escape: 'close', Backspace: 'close', s: 'close', S: 'close' }[k];
+      if (what) { e.preventDefault(); e.stopImmediatePropagation(); panelKey(what); }
+      return;
+    }
+    if (k === 's' || k === 'S') { e.preventDefault(); openPanel(); return; }
     const dirs = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1], PageUp: [0, -1], PageDown: [0, 1] };
     if (dirs[k]) { e.preventDefault(); move(...dirs[k]); }
     else if (k === 'Home' || k === 'End') { e.preventDefault(); move(k === 'Home' ? -1e6 : 1e6, 0); }
@@ -356,6 +440,7 @@
   world.addEventListener('dblclick', e => { if (e.target.closest('.bp-slot')) play(); });
   let wheelAt = 0;
   root.addEventListener('wheel', e => {
+    if (panelOn) return; // the panel's list scrolls normally
     e.preventDefault();
     if (performance.now() - wheelAt < 60) return;
     wheelAt = performance.now();
@@ -381,6 +466,8 @@
     const dialog = document.querySelector('dialog[open]');
     if (!on) { if ((n === 'Start' || n === 'Home') && !dialog) open(); return; }
     if (dialog?.id === 'inspect' && window.inspectPad) { window.inspectPad(n); return; }
+    if (panelOn) { panelKey({ up: 'up', down: 'down', A: 'toggle', B: 'close', Y: 'close', Start: 'close' }[n]); return; }
+    if (n === 'Y' && !dialog) { openPanel(); return; }
     if (dialog) {
       const target = dialog.contains(document.activeElement) ? document.activeElement : dialog;
       const k = DIRS[n]?.[2] || { A: 'Enter', B: 'Escape', X: 'd', Y: 'm', LB: 'f' }[n];

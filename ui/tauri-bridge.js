@@ -10,6 +10,8 @@
     window.arcade = {
       getInitialData: () => initial,
       scan: () => invoke('scan'),
+      scanAdd: (add, skip) => invoke('scan_add', { add, skip }),
+      scanChoices: () => invoke('scan_choices'),
       launch: (title, emulator) => invoke('launch', { title, emulator: emulator ?? null }),
       getSettings: () => invoke('get_settings'),
       saveSettings: settings => invoke('save_settings', { settings }),
@@ -51,7 +53,7 @@
     document.addEventListener('contextmenu', e => { if (!e.target.closest?.('input, textarea')) e.preventDefault(); });
   }
   // consoles.js and stats.js (used by app.js), app.js, then inspect.js, which builds on it.
-  for (const src of ['consoles.js', 'stats.js', 'app.js', 'inspect.js', 'bigpicture.js', 'boot.js', 'selects.js', 'update.js']) {
+  for (const src of ['consoles.js', 'stats.js', 'app.js', 'picker.js', 'inspect.js', 'bigpicture.js', 'boot.js', 'selects.js', 'update.js']) {
     const script = document.createElement('script');
     script.src = src;
     script.async = false;
