@@ -630,3 +630,7 @@ dialog::backdrop { background: #050708c9; backdrop-filter: blur(4px); }
 .ta-bar { width: 70px; height: 4px; border-radius: 999px; background: var(--line2); overflow: hidden; }
 .ta-bar b { display: block; height: 100%; width: 0; background: var(--accent); transition: width .3s; }
 .topbar-activity.done .ta-bar b { background: #3bd16f; }
+
+/* Settings: a saved emulator path whose file isn't found any more */
+.path-picker input.missing { border-color: #c94848; }
+.path-missing { display: block; margin-top: 5px; font-size: 10px; font-weight: 700; letter-spacing: .3px; color: #ff8080; }

@@ -175,8 +175,17 @@ impl Db {
 
     /// Once per library: removes what Arcade 1.0.0 could save on a new PC. It gave everyone the folder and
     /// emulator paths of the PC it was made on, and showed made-up sample games in an empty library.
+    /// Paths are only emptied when the game folder isn't on this PC either (the library came from another PC):
+    /// on the player's own PC an emulator that was moved or uninstalled keeps its path, and Settings says
+    /// it isn't found, instead of the path quietly disappearing.
     fn clean_up_after_1_0_0(&mut self, exists: impl Fn(&str) -> bool) {
         if self.extra.get("pathsChecked").is_some_and(truthy) {
+            return;
+        }
+        let root = self.rom_root();
+        if !root.is_empty() && exists(&root) {
+            self.games.retain(|g| g.path().is_some() || !SAMPLE_GAMES.contains(&g.title()));
+            self.extra.insert("pathsChecked".into(), true.into());
             return;
         }
         let clear = |v: &mut Value| {
@@ -289,5 +298,17 @@ mod tests {
         let mut value = db.to_value();
         value["settings"]["romRoot"] = gone.into();
         assert_eq!(Db::from_value(value).rom_root(), gone);
+    }
+
+    #[test]
+    fn own_pc_keeps_missing_emulators() {
+        // The game folder is on this PC, so the library is the player's own: a moved emulator keeps its path.
+        let folder = std::env::temp_dir().display().to_string();
+        let gone = r"Q:\nowhere\azahar.exe";
+        let saved = json!({ "settings": { "romRoot": folder, "emulators": { "3DS": gone } } });
+        let db = Db::from_value(saved);
+        assert_eq!(db.rom_root(), folder);
+        assert_eq!(db.emulator("3DS"), gone);
+        assert!(db.extra.get("pathsChecked").is_some_and(truthy));
     }
 }

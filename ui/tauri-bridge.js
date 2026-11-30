@@ -14,6 +14,7 @@
       scanChoices: () => invoke('scan_choices'),
       launch: (title, emulator) => invoke('launch', { title, emulator: emulator ?? null }),
       getSettings: () => invoke('get_settings'),
+      pathsExist: paths => invoke('paths_exist', { paths }),
       saveSettings: settings => invoke('save_settings', { settings }),
       browseExecutable: () => invoke('browse_executable'),
       browseFolder: () => invoke('browse_folder'),

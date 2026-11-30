@@ -463,7 +463,7 @@
     try {
       const found = await window.arcade.caseArt(title, refresh);
       const game = games.find(x => x.title === title);
-      if (game) { game.caseArt = found; localStorage.setItem('arcade.games', JSON.stringify(games)); }
+      if (game) { game.caseArt = found; if (!window.arcade) try { localStorage.setItem('arcade.games', JSON.stringify(games)); } catch {} }
       if (g?.title === title) {
         art = found || {};
         say(found?.none ? 'No box scans found for this game, so Arcade drew the case from its cover.' : '');

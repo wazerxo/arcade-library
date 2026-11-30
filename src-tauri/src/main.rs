@@ -22,7 +22,7 @@ use db::{as_int, iso_now, Db, GameExt};
 use serde_json::{json, Map, Value};
 use std::collections::HashSet;
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Instant;
 use tauri::{AppHandle, Emitter, Manager, RunEvent, State, WebviewUrl, WebviewWindowBuilder};
@@ -72,7 +72,8 @@ impl AppState {
 pub struct Hooks<'a> {
     app: &'a AppHandle,
     st: &'a AppState,
-    saved: AtomicUsize,
+    /// When the library file was last written during this fetch
+    last_write: Mutex<Instant>,
 }
 impl Hooks<'_> {
     pub fn progress(&self, p: Value) {
@@ -80,7 +81,11 @@ impl Hooks<'_> {
     }
     pub fn saved(&self, update: Value) {
         let _ = self.app.emit("arcade:game-updated", update);
-        if (self.saved.fetch_add(1, Ordering::Relaxed) + 1) % 5 == 0 {
+        // Saved every 10 seconds (and once at the end), not after every game: a big library's file is large
+        let mut last = self.last_write.lock().unwrap_or_else(|e| e.into_inner());
+        if last.elapsed().as_secs() >= 10 {
+            *last = Instant::now();
+            drop(last);
             let db = self.st.db();
             self.st.write(&db);
         }
@@ -158,6 +163,12 @@ async fn scan_add(st: St<'_>, add: Vec<String>, skip: Vec<String>) -> Res<Value>
 #[tauri::command]
 async fn scan_choices(st: St<'_>) -> Res<Value> {
     blocking(&st, |st| choices(library::not_in_library(&st.db()))).await
+}
+
+/// Which of these files or folders exist (Settings marks emulators that aren't found).
+#[tauri::command]
+async fn paths_exist(paths: Vec<String>) -> Res<Vec<bool>> {
+    Ok(paths.iter().map(|p| !p.trim().is_empty() && std::path::Path::new(p.trim()).exists()).collect())
 }
 
 #[tauri::command]
@@ -393,7 +404,7 @@ async fn igdb_fetch(app: AppHandle, st: St<'_>, only_missing: Option<bool>) -> R
         return Err("Game info is already being fetched.".into());
     }
     let _busy = Busy(&st.igdb_busy);
-    let hooks = Hooks { app: &app, st: &st, saved: AtomicUsize::new(0) };
+    let hooks = Hooks { app: &app, st: &st, last_write: Mutex::new(Instant::now()) };
     let only_missing = only_missing.unwrap_or(true);
     let mut result = json!({ "matched": 0, "notFound": [], "failed": [], "banners": 0, "noBanner": [], "igdb": false, "sgdb": false });
     let outcome: Res<()> = async {
@@ -651,6 +662,7 @@ fn main() {
             show_in_folder,
             delete_game,
             delete_games,
+            paths_exist,
             storage,
             toggle_fullscreen,
             restore_removed,
