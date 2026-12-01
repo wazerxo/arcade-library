@@ -70,7 +70,7 @@ Arcade can fetch covers, banners, screenshots and descriptions from [IGDB](https
 
 Wide banners for the game page come from [SteamGridDB](https://www.steamgriddb.com) with your own free API key (also entered in Settings). Use **Change banner** on a game page to pick another one; games without a banner show a blurred cover.
 
-While it downloads, the box at the top right shows how far it is. Click it to see the time left and how many games were updated or failed. The pause button holds the download and the play button carries on. **Show failed games** (there and in Settings) lists the games that need a look, with a search and filters, so you can find them on IGDB or retry the downloads that failed.
+While it downloads, the box at the top right shows how far it is. Click it to see the time left and how many games were updated or failed. The pause button holds the download and the play button carries on. **Show failed games** (there and in Settings) lists the games that need a look, with a search and filters, so you can find them on IGDB or retry the downloads that failed. Games IGDB had no match for (or with no banner) are remembered and skipped next time, so new games don't wait behind them; tick **Also refetch games that already have info or had no match** to try them again.
 
 ## Version and DLC
 

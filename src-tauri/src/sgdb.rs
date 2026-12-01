@@ -124,6 +124,7 @@ async fn save_hero(st: &AppState, title: &str, sgdb_id: i64, hero: &Value) -> Re
     game.set("hero", address);
     game.set("heroSource", "SteamGridDB");
     game.set("heroId", hero["id"].clone());
+    game.remove("heroMiss");
     Ok(())
 }
 
@@ -136,6 +137,8 @@ pub async fn fetch_all(st: &AppState, only_missing: bool, only: Option<&std::col
         .iter()
         .filter(|g| !g.flag("heroPinned") && (!only_missing || g.str("heroSource") != "SteamGridDB"))
         .filter(|g| only.is_none_or(|t| t.contains(g.title())))
+        // Games with no banner last time are skipped, like games IGDB had no match for
+        .filter(|g| !(only_missing && only.is_none() && g.flag("heroMiss")))
         .map(|g| g.title().to_string())
         .collect();
     let (mut banners, mut no_banner, mut failed) = (0, Vec::<String>::new(), Vec::<String>::new());
@@ -159,6 +162,9 @@ pub async fn fetch_all(st: &AppState, only_missing: bool, only: Option<&std::col
                     no_banner.push(title.clone());
                 }
                 let update = st.db().game_mut(title).map(|game| {
+                    if !found {
+                        game.set("heroMiss", true);
+                    }
                     if !found && game.str("heroSource") != "SteamGridDB" {
                         game.set("hero", "");
                         game.set("heroSource", "");

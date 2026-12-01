@@ -107,6 +107,8 @@ pub fn game_update(g: &Game) -> Value {
         "heroPinned": g.flag("heroPinned"),
         "screenshots": g.get("screenshots").filter(|v| v.is_array()).cloned().unwrap_or(json!([])),
         "info": g.get("info").filter(|v| truthy(v)).cloned().unwrap_or(Value::Null),
+        "infoMiss": g.flag("infoMiss"),
+        "heroMiss": g.flag("heroMiss"),
     })
 }
 

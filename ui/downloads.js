@@ -23,6 +23,17 @@
   const storeSoon = () => { storeTimer ||= setTimeout(store, 3000); };
   // One game can have two (no match and no banner), so games are counted, not entries.
   const problemCount = () => new Set([...problems.values()].map(p => p.title)).size;
+  // The library remembers games IGDB had no match for and games with no banner, so the list comes back
+  // even when browser storage doesn't (it is read once the games have loaded).
+  let seeded = false;
+  function seed() {
+    if (seeded || !games.length) return;
+    seeded = true;
+    for (const g of games) {
+      if (g.infoMiss && !g.info?.igdbId && !problems.has(`match|${g.title}`)) problems.set(`match|${g.title}`, { title: g.title, platform: g.platform, why: 'match', detail: '' });
+      if (g.heroMiss && g.heroSource !== 'SteamGridDB' && !problems.has(`banner|${g.title}`)) problems.set(`banner|${g.title}`, { title: g.title, platform: g.platform, why: 'banner', detail: '' });
+    }
+  }
 
   // ---------- The run that's going on ----------
   let run = null, panelOpen = false, hideTimer = 0, frame = 0;
@@ -40,6 +51,7 @@
 
   function draw() {
     frame = 0;
+    seed();
     const count = problemCount();
     const settingsButton = el('show-failed-settings');
     settingsButton.classList.toggle('hidden', !count);
@@ -119,8 +131,11 @@
     if (!window.arcade) { igdbStatus('Available in the desktop app.'); return; }
     const hasIgdb = !!(igdbState.clientId && igdbState.hasSecret);
     if (!hasIgdb && !igdbState.hasSgdbKey) { igdbStatus('Save your keys first.'); return; }
-    // A new run lists its own problems; a retry replaces those of the games it retries
+    // A retry replaces the problems of the games it retries; a normal run retries failed downloads but skips
+    // games IGDB had no match for before, so those stay listed; refetching everything starts the list over.
+    seed();
     if (titles) { const again = new Set(titles); for (const [k, p] of problems) if (again.has(p.title)) problems.delete(k); }
+    else if (onlyMissing) { for (const [k, p] of problems) if (p.why === 'download') problems.delete(k); }
     else problems.clear();
     store();
     run = { state: 'running', phase: hasIgdb ? 'info' : 'banners', steps: hasIgdb && igdbState.hasSgdbKey ? 2 : 1, done: 0, total: 0, title: '', updated: { info: 0, banners: 0 }, samples: [], message: '' };
@@ -135,6 +150,7 @@
       if (r.sgdb) parts.push(`${many(r.banners, 'banner')} from SteamGridDB.`);
       const count = problemCount();
       if (count) parts.push(`${many(count, 'game')} need${count === 1 ? 's' : ''} a look.`);
+      if (r.skipped) parts.push(`Skipped ${many(r.skipped, 'game')} IGDB had no match for before (tick the box in Settings to try them again).`);
       if (!r.matched && !r.banners && !count && !r.failed.length) parts.splice(0, parts.length, 'Every game is already up to date. Tick the box in Settings to refetch.');
       mine.state = 'done'; mine.message = parts.join(' ');
       igdbStatus(`Done. ${mine.message}`);

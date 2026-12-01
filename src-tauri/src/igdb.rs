@@ -270,6 +270,7 @@ async fn apply(st: &AppState, title: &str, row: &Value) -> Result<Option<Value>,
     }
     game.set("screenshots", Value::Array(shots));
     game.set("info", info);
+    game.remove("infoMiss");
     Ok(Some(game_update(game)))
 }
 
@@ -284,14 +285,21 @@ pub async fn test(st: &AppState) -> Result<(), String> {
     Ok(())
 }
 
-/// Finds and saves info for each game. only_missing skips games that already have info.
+/// Finds and saves info for each game. only_missing skips games that already have info, and games IGDB had no
+/// match for last time (remembered as infoMiss), so a few new games don't wait behind thousands of old misses.
 pub async fn fetch_all(st: &AppState, only_missing: bool, only: Option<&std::collections::HashSet<String>>, hooks: &Hooks<'_>) -> Result<Map<String, Value>, String> {
+    let mut skipped = 0;
     let todo: Vec<(String, String)> = st
         .db()
         .games
         .iter()
-        .filter(|g| !only_missing || !g.get("info").is_some_and(|i| crate::db::truthy(&i["igdbId"])))
         .filter(|g| only.is_none_or(|t| t.contains(g.title())))
+        .filter(|g| !only_missing || !g.get("info").is_some_and(|i| crate::db::truthy(&i["igdbId"])))
+        .filter(|g| {
+            let skip = only_missing && only.is_none() && g.flag("infoMiss");
+            skipped += skip as usize;
+            !skip
+        })
         .map(|g| (g.title().to_string(), g.platform().to_string()))
         .collect();
     let (mut matched, mut not_found, mut failed) = (0, Vec::<String>::new(), Vec::<String>::new());
@@ -316,6 +324,13 @@ pub async fn fetch_all(st: &AppState, only_missing: bool, only: Option<&std::col
             Ok(None) => {
                 hooks.problem(title, "match", "");
                 not_found.push(title.clone());
+                let update = st.db().game_mut(title).map(|game| {
+                    game.set("infoMiss", true);
+                    game_update(game)
+                });
+                if let Some(update) = update {
+                    hooks.saved(update);
+                }
             }
             // A sign-in problem stops the whole fetch (every other game would fail the same way)
             Err(e) if ["client id", "client secret", "sign in", "twitch"].iter().any(|w| e.to_lowercase().contains(w)) => return Err(e),
@@ -329,6 +344,7 @@ pub async fn fetch_all(st: &AppState, only_missing: bool, only: Option<&std::col
     let mut result = Map::new();
     result.insert("matched".into(), matched.into());
     result.insert("notFound".into(), json!(not_found));
+    result.insert("skipped".into(), skipped.into());
     result.insert("failed".into(), json!(failed));
     Ok(result)
 }
