@@ -19,7 +19,9 @@ const getSaved=(k,d)=>{try{return JSON.parse(localStorage.getItem(k))??d}catch{r
 const desktopData=window.arcade?.getInitialData?.();
 const imported=(window.arcade?desktopData?.games||[]:window.ROM_MANIFEST||[]).map(g=>({...g,cover:g.cover||''}));
 let games=window.arcade?[...imported]:getSaved('arcade.games',imported.length?imported:sample),favorites=new Set(desktopData?.favorites||getSaved('arcade.favorites',[])),recent=desktopData?.recent||getSaved('arcade.recent',[]),collections=desktopData?.collections||getSaved('arcade.collections',[]),expandedGroups=getSaved('arcade.expandedGroups',{}),activeCollection='',activePlatform='all',listMode=false,favAZ=true,appSettings=desktopData?.settings||{},recentClearedAt='';
-if(imported.length){const demoTitles=new Set(sample.map(g=>g.title));games=games.filter(g=>g.path||!demoTitles.has(g.title));for(const g of imported){const old=games.find(x=>x.path===g.path);if(old){old.platform=g.platform;old.title=g.title;continue}if(!games.some(x=>x.title.toLowerCase()===g.title.toLowerCase()&&x.platform===g.platform))games.push(g)}localStorage.setItem('arcade.games',JSON.stringify(games))}
+if(imported.length){const demoTitles=new Set(sample.map(g=>g.title));games=games.filter(g=>g.path||!demoTitles.has(g.title));for(const g of imported){const old=games.find(x=>x.path===g.path);if(old){old.platform=g.platform;old.title=g.title;continue}if(!games.some(x=>x.title.toLowerCase()===g.title.toLowerCase()&&x.platform===g.platform))games.push(g)}if(!window.arcade)try{localStorage.setItem('arcade.games',JSON.stringify(games))}catch{}}
+// The desktop app keeps the games in library.json; a copy left in browser storage only takes up its small space
+if(window.arcade)localStorage.removeItem('arcade.games');
 const $=s=>document.querySelector(s);
 // Hide images that fail to load. (Inline onerror handlers are blocked by the page security policy.)
 document.addEventListener('error',e=>{if(e.target?.matches?.('img[data-hide-broken]'))e.target.remove()},true);

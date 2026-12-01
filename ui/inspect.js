@@ -414,7 +414,7 @@
     try {
       const manual = await window.arcade.manualGet(title, choice.id, choice.title);
       game.manual = manual;
-      localStorage.setItem('arcade.games', JSON.stringify(games));
+      if (!window.arcade) try { localStorage.setItem('arcade.games', JSON.stringify(games)); } catch {}
       if (g === game) {
         say(manual.missing ? `${manual.missing} page${manual.missing === 1 ? '' : 's'} didn't download. You can try them again below.` : '');
         paint();
@@ -448,7 +448,7 @@
     if (!g.manual || !confirm('Remove this manual from the game? You can choose another one afterwards.')) return;
     await window.arcade?.manualClear?.(g.title);
     delete g.manual;
-    localStorage.setItem('arcade.games', JSON.stringify(games));
+    if (!window.arcade) try { localStorage.setItem('arcade.games', JSON.stringify(games)); } catch {}
     if (mode === 'manual') setMode('open');
     paint();
   }
