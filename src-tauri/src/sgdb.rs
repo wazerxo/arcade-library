@@ -129,17 +129,19 @@ async fn save_hero(st: &AppState, title: &str, sgdb_id: i64, hero: &Value) -> Re
 
 /// Gives each game the best-rated banner. Games with no banner fall back to a blurred cover.
 /// Banners the user picked by hand are kept.
-pub async fn fetch_all(st: &AppState, only_missing: bool, hooks: &Hooks<'_>) -> Result<Map<String, Value>, String> {
+pub async fn fetch_all(st: &AppState, only_missing: bool, only: Option<&std::collections::HashSet<String>>, hooks: &Hooks<'_>) -> Result<Map<String, Value>, String> {
     let todo: Vec<String> = st
         .db()
         .games
         .iter()
         .filter(|g| !g.flag("heroPinned") && (!only_missing || g.str("heroSource") != "SteamGridDB"))
+        .filter(|g| only.is_none_or(|t| t.contains(g.title())))
         .map(|g| g.title().to_string())
         .collect();
     let (mut banners, mut no_banner, mut failed) = (0, Vec::<String>::new(), Vec::<String>::new());
     for (i, title) in todo.iter().enumerate() {
-        hooks.progress(json!({ "done": i, "total": todo.len(), "title": title, "phase": "banners" }));
+        hooks.wait_while_paused().await;
+        hooks.progress(json!({ "done": i, "total": todo.len(), "title": title, "phase": "banners", "updated": banners }));
         let outcome: Result<bool, String> = async {
             let Some(id) = find_game(st, title).await? else { return Ok(false) };
             match heroes(st, id).await?.first() {
@@ -153,6 +155,7 @@ pub async fn fetch_all(st: &AppState, only_missing: bool, hooks: &Hooks<'_>) -> 
                 if found {
                     banners += 1;
                 } else {
+                    hooks.problem(title, "banner", "");
                     no_banner.push(title.clone());
                 }
                 let update = st.db().game_mut(title).map(|game| {
@@ -167,10 +170,13 @@ pub async fn fetch_all(st: &AppState, only_missing: bool, hooks: &Hooks<'_>) -> 
                 }
             }
             Err(e) if e.to_lowercase().contains("api key") => return Err(e),
-            Err(e) => failed.push(format!("{title}: {e}")),
+            Err(e) => {
+                hooks.problem(title, "download", &e);
+                failed.push(format!("{title}: {e}"));
+            }
         }
     }
-    hooks.progress(json!({ "done": todo.len(), "total": todo.len(), "title": "", "phase": "banners" }));
+    hooks.progress(json!({ "done": todo.len(), "total": todo.len(), "title": "", "phase": "banners", "updated": banners }));
     let mut result = Map::new();
     result.insert("banners".into(), banners.into());
     result.insert("noBanner".into(), json!(no_banner));

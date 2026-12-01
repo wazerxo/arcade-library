@@ -2,6 +2,7 @@
 // The interface is the HTML/CSS/JS in ../ui; this file connects it to the Rust side.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod addons;
 mod boxart;
 mod compat;
 mod controller;
@@ -40,6 +41,8 @@ pub struct AppState {
     pub running: Mutex<HashSet<u32>>,
     pub igdb: igdb::Session,
     igdb_busy: AtomicBool,
+    /// Set by the Pause button while game info is being fetched
+    igdb_paused: AtomicBool,
     pub sgdb_last: tokio::sync::Mutex<Option<Instant>>,
     pub azahar: tokio::sync::Mutex<Option<(i64, Value)>>,
     /// The LaunchBox box-scan index, once loaded. Held while it downloads, so it downloads once.
@@ -78,6 +81,24 @@ pub struct Hooks<'a> {
 impl Hooks<'_> {
     pub fn progress(&self, p: Value) {
         let _ = self.app.emit("arcade:igdb-progress", p);
+    }
+    /// A game that needs a look: why is "match", "banner" or "download".
+    pub fn problem(&self, title: &str, why: &str, detail: &str) {
+        let platform = self.st.db().game(title).map(|g| g.platform().to_string()).unwrap_or_default();
+        let _ = self.app.emit("arcade:igdb-problem", json!({ "title": title, "platform": platform, "why": why, "detail": detail }));
+    }
+    /// Waits while the fetch is paused. What was downloaded so far is saved first, so closing Arcade loses nothing.
+    pub async fn wait_while_paused(&self) {
+        if !self.st.igdb_paused.load(Ordering::SeqCst) {
+            return;
+        }
+        {
+            let db = self.st.db();
+            self.st.write(&db);
+        }
+        while self.st.igdb_paused.load(Ordering::SeqCst) {
+            tokio::time::sleep(std::time::Duration::from_millis(250)).await;
+        }
     }
     pub fn saved(&self, update: Value) {
         let _ = self.app.emit("arcade:game-updated", update);
@@ -277,6 +298,16 @@ async fn game_details(st: St<'_>, title: String) -> Res<Value> {
     blocking(&st, move |st| library::details(&st.db(), &title)).await
 }
 
+/// The game's version, updates and DLC, for its page.
+#[tauri::command]
+async fn game_addons(st: St<'_>, title: String) -> Res<Value> {
+    blocking(&st, move |st| {
+        let Some((game, root, emulators)) = addons::for_title(&st.db(), &title) else { return Value::Null };
+        addons::find(&game, &root, &emulators, &st.app_data, st.documents.as_deref())
+    })
+    .await
+}
+
 #[tauri::command]
 async fn show_in_folder(st: St<'_>, title: String) -> Res<bool> {
     let path = st.db().game(&title).and_then(|g| g.path().map(String::from));
@@ -322,6 +353,16 @@ async fn restore_removed(st: St<'_>) -> Res<Value> {
         scan_result(library::scan_roms(st, &mut db, library::Accept::Auto))
     })
     .await
+}
+
+/// Big Picture turns full screen on and off. Returns whether the window was full screen before.
+#[tauri::command]
+async fn set_fullscreen(window: tauri::WebviewWindow, full: bool) -> Res<bool> {
+    let was = window.is_fullscreen().map_err(|e| e.to_string())?;
+    if was != full {
+        window.set_fullscreen(full).map_err(|e| e.to_string())?;
+    }
+    Ok(was)
 }
 
 /// F11: full screen on and off.
@@ -399,9 +440,17 @@ impl Drop for Busy<'_> {
     }
 }
 
-/// Game info from IGDB first, then banners from SteamGridDB, for whichever keys are set.
+/// Pauses or resumes the game info fetch that is running.
 #[tauri::command]
-async fn igdb_fetch(app: AppHandle, st: St<'_>, only_missing: Option<bool>) -> Res<Value> {
+async fn igdb_pause(st: St<'_>, paused: bool) -> Res<()> {
+    st.igdb_paused.store(paused, Ordering::SeqCst);
+    Ok(())
+}
+
+/// Game info from IGDB first, then banners from SteamGridDB, for whichever keys are set.
+/// titles limits it to those games (retrying failed downloads).
+#[tauri::command]
+async fn igdb_fetch(app: AppHandle, st: St<'_>, only_missing: Option<bool>, titles: Option<Vec<String>>) -> Res<Value> {
     if st.igdb_busy.load(Ordering::SeqCst) {
         return Err("Game info is already being fetched.".into());
     }
@@ -415,18 +464,20 @@ async fn igdb_fetch(app: AppHandle, st: St<'_>, only_missing: Option<bool>) -> R
         return Err("Game info is already being fetched.".into());
     }
     let _busy = Busy(&st.igdb_busy);
+    st.igdb_paused.store(false, Ordering::SeqCst);
+    let only: Option<HashSet<String>> = titles.map(|t| t.into_iter().collect());
     let hooks = Hooks { app: &app, st: &st, last_write: Mutex::new(Instant::now()) };
     let only_missing = only_missing.unwrap_or(true);
     let mut result = json!({ "matched": 0, "notFound": [], "failed": [], "banners": 0, "noBanner": [], "igdb": false, "sgdb": false });
     let outcome: Res<()> = async {
         if has_igdb {
-            for (k, v) in igdb::fetch_all(&st, only_missing, &hooks).await? {
+            for (k, v) in igdb::fetch_all(&st, only_missing, only.as_ref(), &hooks).await? {
                 result[k] = v;
             }
             result["igdb"] = true.into();
         }
         if has_sgdb {
-            let banners = sgdb::fetch_all(&st, only_missing, &hooks).await?;
+            let banners = sgdb::fetch_all(&st, only_missing, only.as_ref(), &hooks).await?;
             let mut failed = result["failed"].as_array().cloned().unwrap_or_default();
             failed.extend(banners["failed"].as_array().cloned().unwrap_or_default());
             result["banners"] = banners["banners"].clone();
@@ -637,6 +688,7 @@ fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
         running: Mutex::new(HashSet::new()),
         igdb: igdb::Session::default(),
         igdb_busy: AtomicBool::new(false),
+        igdb_paused: AtomicBool::new(false),
         sgdb_last: tokio::sync::Mutex::new(None),
         azahar: tokio::sync::Mutex::new(None),
         lb_index: tokio::sync::Mutex::new(None),
@@ -670,17 +722,20 @@ fn main() {
             browse_folder,
             save_library,
             game_details,
+            game_addons,
             show_in_folder,
             delete_game,
             delete_games,
             paths_exist,
             storage,
             toggle_fullscreen,
+            set_fullscreen,
             restore_removed,
             launch,
             igdb_set_keys,
             sgdb_set_key,
             igdb_fetch,
+            igdb_pause,
             compatibility,
             sgdb_choices,
             sgdb_pick,

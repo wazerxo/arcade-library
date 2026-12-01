@@ -23,7 +23,7 @@ function consoleFilter(host,storageKey,{override=()=>null,onChange}){
     const keep=menu.contains(document.activeElement)?document.activeElement.dataset.tick:null,top=menu.scrollTop;
     menu.innerHTML=row('','All consoles',on.length===list.length)+'<hr class="cf-sep">'+list.map(p=>row(p,p,shows(p))).join('');
     menu.scrollTop=top;
-    if(keep!==null)[...menu.querySelectorAll('[data-tick]')].find(b=>b.dataset.tick===keep)?.focus();
+    if(keep!==null)[...menu.querySelectorAll('[data-tick]')].find(b=>b.dataset.tick===keep)?.focus({preventScroll:true});
   }
   // Ticks the given consoles and unticks the other ones in the list.
   function choose(ticked){

@@ -70,6 +70,16 @@ Arcade can fetch covers, banners, screenshots and descriptions from [IGDB](https
 
 Wide banners for the game page come from [SteamGridDB](https://www.steamgriddb.com) with your own free API key (also entered in Settings). Use **Change banner** on a game page to pick another one; games without a banner show a blurred cover.
 
+While it downloads, the box at the top right shows how far it is. Click it to see the time left and how many games were updated or failed. The pause button holds the download and the play button carries on. **Show failed games** (there and in Settings) lists the games that need a look, with a search and filters, so you can find them on IGDB or retry the downloads that failed.
+
+## Version and DLC
+
+A game page shows the game's version, and **Add-ons** opens its updates and DLC (click it again to close).
+
+- **Switch and Switch 2:** update and DLC files in the console's folder (matched by title ID) show **Found** when Eden, Fritchii, Lichii or Ryujinx has them installed, and **Found in folder · Not installed** when it doesn't. Content in a `.rar`, `.zip` or `.7z` shows **Not extracted**. DLC whose file you deleted after installing isn't listed.
+- **Wii U, 3DS, PS3, Xbox 360 and Wii:** Arcade reads what Cemu, Azahar, RPCS3, Xenia and Dolphin have installed.
+- Other consoles show the version from the file name or the disc header. Arcade can't see inside xemu's virtual hard disk, so original Xbox games list no DLC.
+
 ## Launch screen
 
 Pressing Play shows a short launch screen in the console's colours, with the game's box, "Booting GameCube · Starting in Dolphin" and a progress bar, then fades to black as the emulator's window opens. Click it or press **Esc** to skip it; the game still starts.
@@ -90,6 +100,7 @@ The console turns slowly beside it as a 3D model, built in code with [three.js](
 
 - **Shelves** (△ / Y, or **S**) chooses which consoles get a shelf, and whether Recently played is shown; □ / X (or **A**) unticks or ticks them all.
 - Controller: d-pad or stick to move, **L1 / R1** (**LB / RB**) to change shelf, **✕** (**A**) to open the box in Inspect, **□** (**X**) to play, **○** (**B**) to leave. Inspect works with the controller too, and the button hints switch to your controller's buttons once you use it.
+- Big Picture switches to full screen, and goes back to the window when you leave.
 - Keyboard: arrows, **Enter** to open, **Space** to play, **Esc** to leave.
 - Arcade reads PlayStation (DualShock 4, DualSense) and Xbox-style controllers itself, so they work even when the window can't see them, and the home button brings Arcade to the front. While a game Arcade started is running, the controller is left to the game.
 - If the home button opens Steam or the Xbox Game Bar instead, turn that off in Steam's controller settings or in Windows Settings → Gaming → Xbox Game Bar.

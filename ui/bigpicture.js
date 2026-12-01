@@ -303,6 +303,7 @@
   function inspect() { const g = current(); if (g && window.openInspect) window.openInspect(g.title); }
   function play() { const g = current(); if (g) launch(g.title); }
 
+  let fullBefore;
   function open() {
     if (on) return;
     on = true;
@@ -314,6 +315,8 @@
     const clock = () => { el('bp-clock').textContent = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }); };
     clock(); clockTimer = setInterval(clock, 10000);
     root.focus?.();
+    // Big Picture fills the screen; closing it puts the window back how it was.
+    fullBefore = window.arcade?.setFullscreen?.(true).catch(console.error);
   }
   function close() {
     if (!on) return;
@@ -323,6 +326,7 @@
     root.classList.add('hidden');
     document.body.classList.remove('bp-on');
     world.innerHTML = '';
+    fullBefore?.then(was => { if (was === false && !on) window.arcade.setFullscreen(false).catch(console.error); });
   }
   // The hints show the controller's own buttons after a controller was used, and keys after the keyboard or mouse.
   // ---------- Shelves panel ----------

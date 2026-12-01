@@ -61,31 +61,37 @@ fn ps3_eboot(dir: &Path) -> Option<PathBuf> {
     [dir.join("PS3_GAME").join("USRDIR").join("EBOOT.BIN"), dir.join("USRDIR").join("EBOOT.BIN")].into_iter().find(|p| p.is_file())
 }
 
-/// The title and title ID in a PS3 game's PARAM.SFO (a small key/value table).
-pub fn param_sfo(dir: &Path) -> Option<(String, String)> {
-    let file = [dir.join("PS3_GAME").join("PARAM.SFO"), dir.join("PARAM.SFO")].into_iter().find(|p| p.is_file())?;
-    let b = fs::read(file).ok()?;
-    let u32_at = |o: usize| b.get(o..o + 4).map(|x| u32::from_le_bytes(x.try_into().unwrap()) as usize);
-    let u16_at = |o: usize| b.get(o..o + 2).map(|x| u16::from_le_bytes(x.try_into().unwrap()) as usize);
-    if b.get(..4) != Some(b"\0PSF") {
-        return None;
-    }
-    let (keys, data, count) = (u32_at(0x08)?, u32_at(0x0C)?, u32_at(0x10)?);
-    let (mut title, mut id) = (String::new(), String::new());
-    for i in 0..count.min(64) {
-        let e = 0x14 + i * 16;
-        let (key_off, len, data_off) = (u16_at(e)?, u32_at(e + 4)?, u32_at(e + 12)?);
-        let key_start = keys + key_off;
-        let key_end = b[key_start..].iter().position(|&c| c == 0).map(|n| key_start + n)?;
-        let value = b.get(data + data_off..data + data_off + len)?;
-        let text = String::from_utf8_lossy(value).trim_end_matches('\0').trim().to_string();
-        match &b[key_start..key_end] {
-            b"TITLE" => title = text,
-            b"TITLE_ID" => id = text,
-            _ => {}
+/// A PS3 game's PARAM.SFO (a small key/value table) as text values; empty when there's none.
+pub fn sfo_values(dir: &Path) -> HashMap<String, String> {
+    let read = || -> Option<HashMap<String, String>> {
+        let file = [dir.join("PS3_GAME").join("PARAM.SFO"), dir.join("PARAM.SFO")].into_iter().find(|p| p.is_file())?;
+        let b = fs::read(file).ok()?;
+        let u32_at = |o: usize| b.get(o..o + 4).map(|x| u32::from_le_bytes(x.try_into().unwrap()) as usize);
+        let u16_at = |o: usize| b.get(o..o + 2).map(|x| u16::from_le_bytes(x.try_into().unwrap()) as usize);
+        if b.get(..4) != Some(b"\0PSF") {
+            return None;
         }
-    }
-    (!title.is_empty()).then_some((title, id))
+        let (keys, data, count) = (u32_at(0x08)?, u32_at(0x0C)?, u32_at(0x10)?);
+        let mut values = HashMap::new();
+        for i in 0..count.min(64) {
+            let e = 0x14 + i * 16;
+            let (key_off, len, data_off) = (u16_at(e)?, u32_at(e + 4)?, u32_at(e + 12)?);
+            let key = b.get(keys + key_off..)?;
+            let key = &key[..key.iter().position(|&c| c == 0)?];
+            let value = b.get(data + data_off..data + data_off + len)?;
+            let text = String::from_utf8_lossy(value).trim_end_matches('\0').trim().to_string();
+            values.insert(String::from_utf8_lossy(key).into_owned(), text);
+        }
+        Some(values)
+    };
+    read().unwrap_or_default()
+}
+
+/// The title and title ID in a PS3 game's PARAM.SFO.
+pub fn param_sfo(dir: &Path) -> Option<(String, String)> {
+    let mut values = sfo_values(dir);
+    let title = values.remove("TITLE").filter(|t| !t.is_empty())?;
+    Some((title, values.remove("TITLE_ID").unwrap_or_default()))
 }
 
 fn sorted_entries(dir: &Path) -> Vec<fs::DirEntry> {

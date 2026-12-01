@@ -186,17 +186,19 @@ function fileFacts(g){const name=(g.path||'').split(/[\\/]/).pop()||'',groups=[.
 function paletteFor(g){return palettes[Math.abs([...g.title].reduce((a,c)=>a+c.charCodeAt(0),0))%palettes.length]}
 function formatSize(bytes){if(!(bytes>0))return '';const units=['B','KB','MB','GB','TB'];let i=0,n=bytes;while(n>=1024&&i<units.length-1){n/=1024;i++}return `${n.toFixed(n<10&&i>0?1:0)} ${units[i]}`}
 function idLabel(g){return ['GameCube','Wii'].includes(g.platform)?'Disc ID':g.platform==='PS2'?'Disc serial':g.platform==='DS'?'Game code':'Title ID'}
-function openGame(title){if(!games.some(g=>g.title===title))return;currentGame=title;setPage('game');window.scrollTo(0,0);renderGame();
- loadCompat(title);if(window.arcade?.gameDetails&&!gameDetails[title])window.arcade.gameDetails(title).then(d=>{gameDetails[title]=d||{};if(currentGame===title)renderGame()}).catch(()=>{gameDetails[title]={}})}
+function openGame(title){if(!games.some(g=>g.title===title))return;currentGame=title;addonsOpen=false;setPage('game');window.scrollTo(0,0);renderGame();
+ loadCompat(title);loadAddons(title);if(window.arcade?.gameDetails&&!gameDetails[title])window.arcade.gameDetails(title).then(d=>{gameDetails[title]=d||{};if(currentGame===title)renderGame()}).catch(()=>{gameDetails[title]={}})}
 function saveSoon(){clearTimeout(saveTimer);saveTimer=setTimeout(save,500)}
 function renderGame(){const g=games.find(x=>x.title===currentGame);if(!g)return;const f=fileFacts(g),d=gameDetails[g.title],desktop=!!window.arcade,p=paletteFor(g);
  const hero=$('#game-hero');hero.style.setProperty('--c1',p[0]);hero.style.setProperty('--c2',p[1]);hero.querySelector('.hero-art')?.remove();hero.classList.toggle('has-banner',!!g.hero);if(g.hero||g.cover)hero.insertAdjacentHTML('afterbegin',`<img class="hero-art${g.hero?' banner':''}" src="${esc(g.hero||g.cover)}" alt="" data-hide-broken>`);
  $('#game-poster').innerHTML=coverHTML(g);$('#game-console').textContent=g.platform.toUpperCase();$('#game-title').textContent=g.info?.name||g.title;
- $('#game-chips').innerHTML=[f.region,f.languages.length>1?`${f.languages.length} languages`:f.languages[0],f.revision,f.update&&`Update ${f.update}`,f.dlc&&'DLC included',f.format].filter(Boolean).map(x=>`<span>${esc(x)}</span>`).join('');
+ const a=gameAddons[g.title];
+ $('#game-chips').innerHTML=[f.region,f.languages.length>1?`${f.languages.length} languages`:f.languages[0],...(a?[versionLabel(a.version),a.count&&(a.uncounted?'+ DLC':`+${a.count} DLC`)]:[f.revision,f.update&&`Update ${f.update}`,f.dlc&&'DLC included']),f.format].filter(Boolean).map(x=>`<span>${esc(x)}</span>`).join('');
+ renderAddons(g,f,d);
  const seconds=playSeconds(g);$('#game-last').textContent=lastPlayedText(g.lastPlayed);$('#game-time').textContent=seconds>0?hrs(g.hours,seconds):'Not played yet';$('#game-emulator').textContent=d?(d.emulator||'Not set'):(desktop?'…':'—');
  $('#game-favorite').classList.toggle('on',favorites.has(g.title));$('#game-favorite').title=favorites.has(g.title)?'Remove from Favorites':'Add to Favorites';$('#game-folder').disabled=!desktop||!g.path;$('#game-banner').classList.toggle('hidden',!desktop||!igdbState.hasSgdbKey);
  const info=g.info||{};$('#game-summary').textContent=info.summary||'';
- const about=[['Released',info.released?new Date(info.released+'T00:00:00').toLocaleDateString('en-US',{year:'numeric',month:'long',day:'numeric'}):''],['Genres',(info.genres||[]).join(', ')],['Developer',info.developer],['Publisher',info.publisher],['Rating',info.rating?`${info.rating} / 100`:''],['Console',g.platform],['Region',f.region],['Languages',f.languages.join(', ')],['Version',[f.revision,f.update&&`Update ${f.update}`,f.dlc&&'DLC included'].filter(Boolean).join(' · ')],['Format',f.format||'—'],['Size',d?formatSize(d.size)||'—':(desktop?'Checking…':'Desktop app only')],[idLabel(g),d?d.titleId||'—':(desktop?'Checking…':'Desktop app only'),'mono'],['File',g.path||'No file saved','mono wide']];
+ const about=[['Released',info.released?new Date(info.released+'T00:00:00').toLocaleDateString('en-US',{year:'numeric',month:'long',day:'numeric'}):''],['Genres',(info.genres||[]).join(', ')],['Developer',info.developer],['Publisher',info.publisher],['Rating',info.rating?`${info.rating} / 100`:''],['Console',g.platform],['Region',f.region],['Languages',f.languages.join(', ')],['Format',f.format||'—'],['Size',d?formatSize(d.size)||'—':(desktop?'Checking…':'Desktop app only')],[idLabel(g),d?d.titleId||'—':(desktop?'Checking…':'Desktop app only'),'mono'],['File',g.path||'No file saved','mono wide']];
  $('#game-about').innerHTML=about.filter(([,v])=>v).map(([k,v,cls=''])=>`<div class="${cls.includes('wide')?'wide':''}"><dt>${esc(k)}</dt><dd class="${cls.includes('mono')?'mono':''}">${esc(v)}</dd></div>`).join('');
  $('#game-source').innerHTML=desktop?`${info.igdbId?`<span>Game info from <button type="button" class="link-button" data-external="${esc(info.url||'https://www.igdb.com')}">IGDB</button></span>`:'<span>No game info yet. Add your IGDB keys in Settings, then press Get game info.</span>'}<button type="button" class="link-button" data-fix-match>${info.igdbId?'Wrong game?':'Find it on IGDB'}</button>`:'';
  const shots=g.screenshots||[];$('#shots-panel').classList.toggle('hidden',!shots.length);$('#game-shots').innerHTML=shots.map(s=>`<button type="button" data-shot="${esc(s)}"><img src="${esc(s)}" alt="" loading="lazy"></button>`).join('');
@@ -212,6 +214,28 @@ function renderGame(){const g=games.find(x=>x.title===currentGame);if(!g)return;
  document.querySelectorAll('#runs-options [data-runs]').forEach(b=>b.classList.toggle('selected',b.dataset.runs===g.runsRating));
  if(document.activeElement!==$('#runs-note'))$('#runs-note').value=g.runsNote||'';if(document.activeElement!==$('#game-notes'))$('#game-notes').value=g.notes||'';
  $('#game-collections').innerHTML=collections.map((c,i)=>`<button type="button" class="${c.games.includes(g.title)?'in':''}" data-toggle-collection="${i}">${c.games.includes(g.title)?'✓ ':''}${esc(c.name)}</button>`).join('')+'<button type="button" data-new-collection>＋ New collection</button>'}
+// ---------- Version, updates and DLC ----------
+const gameAddons={};let addonsOpen=false;
+const versionLabel=v=>/^Update /.test(v)?v:`Version ${v}`;
+// Looked up again each time the page opens, since files and emulator installs change
+function loadAddons(title){window.arcade?.gameAddons?.(title).then(a=>{if(!a)return;gameAddons[title]=a;if(currentGame===title)renderGame()}).catch(console.error)}
+function renderAddons(g,f,d){const a=gameAddons[g.title],panel=$('#addons-panel'),button=$('#game-addons-button');
+ $('#game-version').textContent=a?a.version:(window.arcade?'…':'—');
+ const count=a?(a.uncounted?'DLC':`${a.count} DLC`):'';
+ button.classList.toggle('hidden',!a||!a.hasDlc);button.disabled=!a?.dlc.length;button.setAttribute('aria-expanded',String(addonsOpen&&!!a?.dlc.length));
+ $('#game-addons-count').textContent=a?.dlc.length?count:'No DLC found';
+ panel.classList.toggle('hidden',!a);if(!a){$('#game-addons').innerHTML='';return}
+ const row=(name,detail,status,ready)=>`<div class="addon-row"><div><b>${esc(name)}</b><span>${esc(detail)}</span></div><em class="${ready?'ok':''}">${esc(status)}</em></div>`;
+ const base=[a.base&&(/^\d/.test(a.base)?`v${a.base}`:a.base),f.format,d?formatSize(d.size):''].filter(Boolean).join(' · ');
+ const total=a.uncounted?'You have DLC':`You have ${a.count} DLC${a.count===1?'':'s'}`;
+ const html=row('Base game',base,d&&!d.exists?'Not found':'Found',!d||d.exists)+a.updates.map(u=>row(u.name,u.detail,u.status,u.ready)).join('')+
+  (a.dlc.length?`<details class="addon-dlc"${addonsOpen?' open':''}><summary><i>›</i><div><b>${total}</b><span>Click to ${addonsOpen?'hide':'see'} ${!a.uncounted&&a.count===1?'it':'them'}</span></div></summary>${a.dlc.map(x=>row(x.name,x.detail,x.status,x.ready)).join('')}</details>`
+  :`<p class="addon-none">${a.hasDlc?'No DLC found for this game.':g.platform==='Xbox'?'Arcade can\'t see updates or DLC inside xemu\'s virtual hard disk.':'This console has no updates or DLC.'}</p>`)+
+  (a.note?`<p class="addon-none">${esc(a.note)}</p>`:'');
+ const box=$('#game-addons');if(box.dataset.html!==html){box.dataset.html=html;box.innerHTML=html}}
+function setAddonsOpen(open){if(open===addonsOpen)return;addonsOpen=open;if(currentGame)renderGame()}
+$('#game-addons-button').onclick=()=>{setAddonsOpen(!addonsOpen);if(addonsOpen)$('#addons-panel').scrollIntoView({behavior:'smooth',block:'nearest'})};
+$('#game-addons').addEventListener('click',e=>{if(!e.target.closest('summary'))return;e.preventDefault();setAddonsOpen(!addonsOpen)});
 $('#game-back').onclick=()=>setPage('library');
 $('#game-play').onclick=()=>launch(currentGame);
 $('#game-favorite').onclick=()=>{favorites.has(currentGame)?favorites.delete(currentGame):favorites.add(currentGame);save();render()};
@@ -246,23 +270,12 @@ document.addEventListener('click',e=>{if(e.target.closest('[data-compat-refresh]
 // ---------- IGDB ----------
 let igdbState=desktopData?.igdb||{clientId:'',hasSecret:false};
 function igdbStatus(text){$('#igdb-status').textContent=text}
-// Game info and banner downloads, shown in the top bar while they run (click it to open Settings)
-let activityTimer=0;
-function topActivity(text,fraction=null,finished=false){const box=$('#topbar-activity');if(!box)return;clearTimeout(activityTimer);
- box.classList.remove('hidden');box.classList.toggle('done',finished);$('#ta-text').textContent=text;
- $('#ta-fill').style.width=fraction==null?'0%':`${Math.round(Math.min(1,fraction)*100)}%`;box.querySelector('.ta-bar').classList.toggle('hidden',fraction==null);
- if(finished)activityTimer=setTimeout(()=>box.classList.add('hidden'),8000)}
-document.getElementById('topbar-activity')?.addEventListener('click',()=>setPage('settings'));
 function renderIgdbSettings(){$('#sgdb-key').placeholder=igdbState.hasSgdbKey?'Saved (hidden) · type a new one to replace it':'Paste your SteamGridDB API key';$('#igdb-client-id').value=igdbState.clientId||'';$('#igdb-client-secret').placeholder=igdbState.hasSecret?'Saved (hidden) · type a new one to replace it':'Paste your Client Secret'}
 document.addEventListener('click',e=>{const link=e.target.closest('[data-external]');if(link){e.preventDefault();window.arcade?.openExternal?.(link.dataset.external)}});
 $('#igdb-save').onclick=async()=>{if(!window.arcade){igdbStatus('Available in the desktop app.');return}const id=$('#igdb-client-id').value.trim(),secret=$('#igdb-client-secret').value,key=$('#sgdb-key').value.trim(),messages=[];igdbStatus('Checking your keys…');
  if(id!==(igdbState.clientId||'')||secret){const r=await window.arcade.igdbSetKeys({clientId:id,clientSecret:secret});igdbState={...igdbState,...r};messages.push(r.ok?'IGDB keys work.':r.error)}
  if(key){const r=await window.arcade.sgdbSetKey(key);igdbState={...igdbState,...r};messages.push(r.ok?'SteamGridDB key works.':r.error)}
  $('#igdb-client-secret').value='';$('#sgdb-key').value='';renderIgdbSettings();igdbStatus(messages.length?messages.join(' ')+(messages.every(m=>/works\.$/.test(m))?' Press Get game info.':''):'Nothing new to save.')};
-$('#igdb-fetch').onclick=async()=>{if(!window.arcade){igdbStatus('Available in the desktop app.');return}if(!(igdbState.clientId&&igdbState.hasSecret)&&!igdbState.hasSgdbKey){igdbStatus('Save your keys first.');return}const button=$('#igdb-fetch');button.disabled=true;igdbStatus('Starting…');topActivity('Getting game info…');
- try{const r=await window.arcade.igdbFetch({onlyMissing:!$('#igdb-refresh-all').checked});const parts=[r.igdb?`Done: ${r.matched} game${r.matched===1?'':'s'} updated from IGDB.`:'Done.'];if(r.sgdb)parts.push(`${r.banners} banner${r.banners===1?'':'s'} from SteamGridDB.${r.noBanner.length?` No banner for ${r.noBanner.length} (they use a blurred cover): ${r.noBanner.join(', ').replace(/\.$/,'')}.`:''}`);if(r.notFound.length)parts.push(`No confident match for ${r.notFound.length}: ${r.notFound.join(', ').replace(/\.$/,'')}. Open those games and use Find it on IGDB.`);if(r.failed.length)parts.push(`${r.failed.length} failed: ${r.failed.join('; ')}`);if(!r.matched&&!r.notFound.length&&!r.failed.length&&!r.banners&&!r.noBanner.length)parts.splice(0,parts.length,'Every game is already up to date. Tick the box to refetch.');igdbStatus(parts.join(' '));topActivity(`Game info done${r.matched?` · ${r.matched} updated`:''}`,1,true)}
- catch(error){igdbStatus(String(error.message||error).replace(/^Error invoking remote method '[^']+': (Error: )?/,''));topActivity('Game info stopped · see Settings',null,true)}finally{button.disabled=false}};
-window.arcade?.onIgdbProgress?.(p=>{if(p.total&&p.done<p.total){igdbStatus(`${p.phase==='banners'?'Banners':'Game info'} ${p.done+1} of ${p.total}: ${p.title}…`);topActivity(`${p.phase==='banners'?'Banners':'Game info'} ${(p.done+1).toLocaleString()} / ${p.total.toLocaleString()}`,(p.done+1)/p.total)}});
 window.arcade?.onGameUpdated?.(u=>{const g=games.find(x=>x.title===u.title);if(!g)return;Object.assign(g,{cover:u.cover,hero:u.hero,heroSource:u.heroSource,heroPinned:u.heroPinned,screenshots:u.screenshots,info:u.info});renderSoon()});
 // Game info arrives game by game: the page is redrawn at most every 2 seconds, not after each one
 let renderTimer=0;function renderSoon(){if(renderTimer)return;renderTimer=setTimeout(()=>{renderTimer=0;render();if(currentPage==='game'&&currentGame)renderGame?.()},2000)}
@@ -271,7 +284,8 @@ const matchDialog=$('#match-dialog');
 async function searchMatches(){const results=$('#match-results');results.innerHTML='<p>Searching IGDB…</p>';try{const list=await window.arcade.igdbCandidates($('#match-query').value.trim(),matchDialog.dataset.title);
  results.innerHTML=list.length?list.map(c=>`<button type="button" data-igdb-id="${c.id}">${c.thumb?`<img src="${esc(c.thumb)}" alt="">`:'<span class="no-thumb"></span>'}<div><strong>${esc(c.name)}</strong><span>${[c.year,c.onPlatform?'Same console':'Other console'].filter(Boolean).join(' · ')}</span></div></button>`).join(''):'<p>Nothing found. Try a shorter or different name.</p>'}
  catch(error){results.innerHTML=`<p>${esc(String(error.message||error).replace(/^Error invoking remote method '[^']+': (Error: )?/,''))}</p>`}}
-document.addEventListener('click',e=>{if(e.target.closest('[data-fix-match]')){const g=games.find(x=>x.title===currentGame);if(!g)return;matchDialog.dataset.title=g.title;$('#match-query').value=g.info?.name||g.title;$('#match-results').innerHTML='';matchDialog.showModal();searchMatches()}
+function openMatch(title){const g=games.find(x=>x.title===title);if(!g)return;matchDialog.dataset.title=g.title;$('#match-query').value=g.info?.name||g.title;$('#match-results').innerHTML='';matchDialog.showModal();searchMatches()}
+document.addEventListener('click',e=>{if(e.target.closest('[data-fix-match]'))openMatch(currentGame)
  const shot=e.target.closest('[data-shot]');if(shot){const list=(games.find(g=>g.title===currentGame)?.screenshots)||[shot.dataset.shot];showShot(list,Math.max(0,list.indexOf(shot.dataset.shot)));$('#shot-dialog').showModal()}});
 // Screenshot viewer: arrows (or ← → and the mouse wheel) go through the game's screenshots, the strip below jumps to one,
 // and a click anywhere else or Esc closes it.
@@ -292,7 +306,7 @@ $('#game-banner').onclick=async()=>{if(!window.arcade)return;const g=games.find(
 $('#close-banner').onclick=()=>bannerDialog.close();
 $('#banner-results').addEventListener('click',async e=>{const b=e.target.closest('[data-hero-id]');if(!b)return;$('#banner-results').innerHTML='<p>Downloading banner…</p>';try{const u=await window.arcade.sgdbPick(bannerDialog.dataset.title,b.dataset.heroId==='none'?'none':Number(b.dataset.heroId));const g=games.find(x=>x.title===u.title);if(g)Object.assign(g,{hero:u.hero,heroSource:u.heroSource,heroPinned:u.heroPinned});bannerDialog.close();render()}catch(error){$('#banner-results').innerHTML=`<p>${esc(String(error.message||error).replace(/^Error invoking remote method '[^']+': (Error: )?/,''))}</p>`}});
 $('#match-form').addEventListener('submit',e=>{e.preventDefault();searchMatches()});
-$('#match-results').addEventListener('click',async e=>{const b=e.target.closest('[data-igdb-id]');if(!b)return;$('#match-results').innerHTML='<p>Downloading art and details…</p>';try{const u=await window.arcade.igdbApply(matchDialog.dataset.title,Number(b.dataset.igdbId));const g=games.find(x=>x.title===u.title);if(g)Object.assign(g,{cover:u.cover,hero:u.hero,heroSource:u.heroSource,heroPinned:u.heroPinned,screenshots:u.screenshots,info:u.info});save();matchDialog.close();render()}catch(error){$('#match-results').innerHTML=`<p>${esc(String(error.message||error))}</p>`}});
+$('#match-results').addEventListener('click',async e=>{const b=e.target.closest('[data-igdb-id]');if(!b)return;$('#match-results').innerHTML='<p>Downloading art and details…</p>';try{const u=await window.arcade.igdbApply(matchDialog.dataset.title,Number(b.dataset.igdbId));const g=games.find(x=>x.title===u.title);if(g)Object.assign(g,{cover:u.cover,hero:u.hero,heroSource:u.heroSource,heroPinned:u.heroPinned,screenshots:u.screenshots,info:u.info});save();window.infoFixed?.(u.title);matchDialog.close();render();if(currentPage==='game'&&currentGame===u.title)renderGame()}catch(error){$('#match-results').innerHTML=`<p>${esc(String(error.message||error))}</p>`}});
 for(const [id,direction] of [['#recent-prev',-1],['#recent-next',1]])$(id).onclick=()=>$('#recent').scrollBy({left:direction*$('#recent').clientWidth*.8,behavior:'smooth'});
 $('#recent').addEventListener('scroll',updateShelfArrows);new ResizeObserver(updateShelfArrows).observe($('#recent'));
 render();

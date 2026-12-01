@@ -264,7 +264,7 @@ fn retroarch_log_dir(dir: &Path) -> PathBuf {
 
 // ---------- Where each emulator keeps its data ----------
 // Portable folders next to the emulator first, then the usual per-user folders.
-fn existing_dirs(candidates: impl IntoIterator<Item = Option<PathBuf>>) -> Vec<PathBuf> {
+pub fn existing_dirs(candidates: impl IntoIterator<Item = Option<PathBuf>>) -> Vec<PathBuf> {
     let mut seen = HashSet::new();
     let mut out = Vec::new();
     for d in candidates.into_iter().flatten() {
@@ -276,7 +276,7 @@ fn existing_dirs(candidates: impl IntoIterator<Item = Option<PathBuf>>) -> Vec<P
     out
 }
 re!(MLC_PATH, r"<mlc_path>([^<]+)</mlc_path>");
-fn cemu_mlc_dirs(dirs: &[PathBuf]) -> Vec<Option<PathBuf>> {
+pub fn cemu_mlc_dirs(dirs: &[PathBuf]) -> Vec<Option<PathBuf>> {
     let mut out = Vec::new();
     for dir in dirs {
         if let Ok(xml) = fs::read_to_string(dir.join("settings.xml")) {

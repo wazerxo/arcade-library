@@ -14,10 +14,21 @@
   <header class="topbar">
     <div class="brand"><span class="brand-mark">A</span> ARCADE</div>
     <nav><a class="active" data-page="library">LIBRARY</a><a data-page="stats">STATS</a><a data-page="storage">STORAGE</a><a data-page="settings">SETTINGS</a></nav>
-    <button type="button" id="topbar-activity" class="topbar-activity hidden" title="Open Settings"><i class="ta-spin"></i><span id="ta-text"></span><i class="ta-bar"><b id="ta-fill"></b></i></button>
+    <div id="topbar-activity" class="topbar-activity hidden">
+      <button type="button" id="ta-open" class="ta-open" title="About this download" aria-expanded="false"><i class="ta-spin"></i><span class="ta-words"><span id="ta-text"></span><small id="ta-eta"></small></span><i class="ta-bar"><b id="ta-fill"></b></i></button>
+      <button type="button" class="pause-button" data-pause></button>
+    </div>
     <div class="profile"><span class="status-dot"></span> YOUR LIBRARY</div>
     <button type="button" id="bigpicture-button" class="bigpicture-button" title="Big Picture (Start on a controller)"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="1.5" y="3" width="13" height="9" rx="1.5"/><path d="M5.5 14.5h5"/></svg>BIG PICTURE</button>
   </header>
+  <div id="download-panel" class="download-panel hidden" role="dialog" aria-label="Game info download">
+    <span class="eyebrow" id="dp-step"></span>
+    <h3 id="dp-title"></h3>
+    <div class="dp-bar"><b id="dp-fill"></b></div>
+    <p id="dp-now"></p>
+    <dl class="dp-numbers"><div><dd id="dp-percent"></dd><dt>DONE</dt></div><div><dd id="dp-left"></dd><dt>TIME LEFT</dt></div><div class="good"><dd id="dp-updated"></dd><dt>UPDATED</dt></div><div class="bad"><dd id="dp-failed"></dd><dt>FAILED</dt></div></dl>
+    <div class="dp-actions"><button type="button" class="pause-button" data-pause></button><button type="button" class="bar-button" id="dp-show"></button><button type="button" class="quiet" id="dp-settings">SETTINGS</button></div>
+  </div>
   <div class="layout">
     <aside class="sidebar">
       <button id="home-button" class="home-button"><span>⌂</span> HOME</button>
@@ -59,7 +70,7 @@
             <li>For banners, sign in at <button type="button" class="link-button" data-external="https://www.steamgriddb.com/profile/preferences/api">steamgriddb.com</button> with Steam, open <b>Preferences &gt; API</b> and generate an API key.</li>
           </ol>
           <div class="igdb-keys"><label class="settings-field">CLIENT ID<input id="igdb-client-id" autocomplete="off" spellcheck="false"></label><label class="settings-field">CLIENT SECRET<input id="igdb-client-secret" type="password" autocomplete="off" spellcheck="false"></label><label class="settings-field wide">STEAMGRIDDB API KEY<input id="sgdb-key" type="password" autocomplete="off" spellcheck="false"></label></div>
-          <div class="igdb-actions"><button type="button" id="igdb-save" class="bar-button">SAVE AND TEST KEYS</button><label class="check"><input type="checkbox" id="igdb-refresh-all"> Also refetch games that already have info</label></div>
+          <div class="igdb-actions"><button type="button" id="igdb-save" class="bar-button">SAVE AND TEST KEYS</button><label class="check"><input type="checkbox" id="igdb-refresh-all"> Also refetch games that already have info</label><button type="button" id="show-failed-settings" class="bar-button hidden"></button></div>
           <p id="igdb-status" class="settings-note">Keys are stored encrypted on this PC. Game info from <button type="button" class="link-button" data-external="https://www.igdb.com">IGDB.com</button>, banners from <button type="button" class="link-button" data-external="https://www.steamgriddb.com">SteamGridDB</button>.</p></div>
         <div class="settings-card"><h2>Emulators</h2><p>Arcade launches your games with these executables.</p><div id="emulator-settings"></div><p class="settings-note">Switch 2 asks which emulator to use each time. RetroArch also needs a core DLL selected.</p><button id="save-settings" class="primary">SAVE SETTINGS</button></div>
       </section>
@@ -81,6 +92,8 @@
           <div class="game-stat"><b>LAST PLAYED</b><span id="game-last"></span></div>
           <div class="game-stat"><b>PLAY TIME</b><span id="game-time"></span></div>
           <div class="game-stat"><b>EMULATOR</b><span id="game-emulator"></span></div>
+          <div class="game-stat"><b>VERSION</b><span id="game-version"></span></div>
+          <button type="button" class="game-stat addons-button hidden" id="game-addons-button" aria-expanded="false" aria-controls="addons-panel"><b>ADD-ONS</b><span><span id="game-addons-count"></span><i>›</i></span></button>
           <div class="game-bar-actions">
             <button type="button" class="bar-button inspect-button" id="game-inspect" title="Look at the case, the disc or cartridge and the manual (I)"><svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" d="M12 2.8 20.5 7.5v9L12 21.2 3.5 16.5v-9L12 2.8zM3.5 7.5 12 12.2l8.5-4.7M12 12.2v9"/></svg>Inspect</button>
             <button type="button" class="bar-button" id="game-folder" title="Show the game file in File Explorer">Show in folder</button>
@@ -89,6 +102,7 @@
         </div>
         <div class="game-columns">
           <div class="game-main">
+            <section class="game-panel hidden" id="addons-panel"><h3>Version and DLC</h3><div id="game-addons"></div></section>
             <section class="game-panel"><h3>About this game</h3><p class="game-summary" id="game-summary"></p><dl class="about-grid" id="game-about"></dl><div class="source-note" id="game-source"></div></section>
             <section class="game-panel hidden" id="shots-panel"><h3>Screenshots</h3><div class="shots" id="game-shots"></div></section>
             <section class="game-panel"><h3>Activity</h3><div id="game-activity"></div></section>
@@ -146,6 +160,12 @@
       <label class="remove-files"><input type="checkbox" id="remove-files"><span>Also delete the game's files<small>They go to the Recycle Bin.</small></span></label>
       <div class="dialog-actions"><button type="button" class="quiet" id="cancel-remove">CANCEL</button><button class="primary danger" id="confirm-remove">REMOVE</button></div>
     </form>
+  </dialog>
+  <dialog id="failed-dialog" class="failed-dialog">
+    <div class="dialog-top"><div><span class="eyebrow">GAME INFO</span><h2 id="fail-title"></h2></div><button type="button" class="icon-button" id="fail-close">✕</button></div>
+    <div class="fail-filters"><input id="fail-search" placeholder="Search these games" autocomplete="off" spellcheck="false" aria-label="Search these games"><select id="fail-console" aria-label="Console"></select><select id="fail-why" aria-label="Reason"><option value="">Every reason</option><option value="match">No match on IGDB</option><option value="banner">No banner</option><option value="download">Download failed</option></select></div>
+    <div id="fail-list" class="fail-list"></div>
+    <div class="fail-foot"><button type="button" class="primary" id="fail-retry">RETRY FAILED DOWNLOADS</button><button type="button" class="bar-button" id="fail-copy">Copy list</button><span id="fail-message"></span></div>
   </dialog>
   <div id="context-menu" class="context-menu hidden"></div>
   <script src="tauri-bridge.js"></script>

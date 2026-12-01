@@ -285,17 +285,19 @@ pub async fn test(st: &AppState) -> Result<(), String> {
 }
 
 /// Finds and saves info for each game. only_missing skips games that already have info.
-pub async fn fetch_all(st: &AppState, only_missing: bool, hooks: &Hooks<'_>) -> Result<Map<String, Value>, String> {
+pub async fn fetch_all(st: &AppState, only_missing: bool, only: Option<&std::collections::HashSet<String>>, hooks: &Hooks<'_>) -> Result<Map<String, Value>, String> {
     let todo: Vec<(String, String)> = st
         .db()
         .games
         .iter()
         .filter(|g| !only_missing || !g.get("info").is_some_and(|i| crate::db::truthy(&i["igdbId"])))
+        .filter(|g| only.is_none_or(|t| t.contains(g.title())))
         .map(|g| (g.title().to_string(), g.platform().to_string()))
         .collect();
     let (mut matched, mut not_found, mut failed) = (0, Vec::<String>::new(), Vec::<String>::new());
     for (i, (title, platform)) in todo.iter().enumerate() {
-        hooks.progress(json!({ "done": i, "total": todo.len(), "title": title }));
+        hooks.wait_while_paused().await;
+        hooks.progress(json!({ "done": i, "total": todo.len(), "title": title, "phase": "info", "updated": matched }));
         let outcome: Result<Option<Option<Value>>, String> = async {
             let rows = search(st, &search_title(title), Some(platform), 10).await?;
             match best_match(title, &rows) {
@@ -311,13 +313,19 @@ pub async fn fetch_all(st: &AppState, only_missing: bool, hooks: &Hooks<'_>) -> 
                     hooks.saved(update);
                 }
             }
-            Ok(None) => not_found.push(title.clone()),
+            Ok(None) => {
+                hooks.problem(title, "match", "");
+                not_found.push(title.clone());
+            }
             // A sign-in problem stops the whole fetch (every other game would fail the same way)
             Err(e) if ["client id", "client secret", "sign in", "twitch"].iter().any(|w| e.to_lowercase().contains(w)) => return Err(e),
-            Err(e) => failed.push(format!("{title}: {e}")),
+            Err(e) => {
+                hooks.problem(title, "download", &e);
+                failed.push(format!("{title}: {e}"));
+            }
         }
     }
-    hooks.progress(json!({ "done": todo.len(), "total": todo.len(), "title": "" }));
+    hooks.progress(json!({ "done": todo.len(), "total": todo.len(), "title": "", "phase": "info", "updated": matched }));
     let mut result = Map::new();
     result.insert("matched".into(), matched.into());
     result.insert("notFound".into(), json!(not_found));

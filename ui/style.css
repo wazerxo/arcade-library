@@ -620,16 +620,77 @@ dialog::backdrop { background: #050708c9; backdrop-filter: blur(4px); }
 .sg-foot { display: flex; align-items: center; gap: 10px; padding: 10px 14px; border-top: 1px solid var(--line); font-size: 12px; color: var(--text2); }
 .sg-foot button:disabled { opacity: .45; cursor: default; }
 
-/* Top bar: game info downloads in progress (app.js topActivity) */
-.topbar-activity { margin-left: auto; margin-right: 16px; display: flex; align-items: center; gap: 9px; height: 30px; padding: 0 12px; border: 1px solid var(--line2); border-radius: 999px; background: var(--panel); color: var(--text2); font: inherit; font-size: 11px; font-weight: 700; letter-spacing: .4px; cursor: pointer; white-space: nowrap; }
-.topbar-activity:hover { color: var(--bright); background: var(--hover); }
+/* Top bar: game info downloads in progress (downloads.js) */
+.topbar-activity { margin-left: auto; margin-right: 16px; display: flex; align-items: center; gap: 4px; height: 40px; padding: 0 5px 0 0; border: 1px solid var(--line2); border-radius: 4px; background: var(--panel); white-space: nowrap; }
 .topbar-activity:not(.hidden) + .profile { margin-left: 0; }
-.ta-spin { width: 10px; height: 10px; border-radius: 50%; border: 2px solid var(--accent); border-right-color: transparent; animation: ta-spin .8s linear infinite; }
+.ta-open { display: flex; align-items: center; gap: 11px; height: 100%; padding: 0 8px 0 12px; border: 0; background: none; color: var(--text2); text-align: left; }
+.ta-open:hover, .ta-open[aria-expanded="true"] { color: var(--bright); background: var(--hover); }
+.ta-words { min-width: 148px; font-size: 11px; font-weight: 700; }
+.ta-words > span, .ta-words small { display: block; }
+.ta-words small { font-size: 10px; font-weight: 600; color: var(--muted); }
+.ta-spin { width: 10px; height: 10px; flex: none; border-radius: 50%; border: 2px solid var(--accent); border-right-color: transparent; animation: ta-spin .8s linear infinite; }
+.topbar-activity.paused .ta-spin { animation: none; border-color: #f2b93b; background: #f2b93b; transform: scale(.7); }
 .topbar-activity.done .ta-spin { animation: none; border-color: #3bd16f; background: #3bd16f; transform: scale(.7); }
+.topbar-activity.stopped .ta-spin { animation: none; border-color: #e5534b; background: #e5534b; transform: scale(.7); }
 @keyframes ta-spin { to { transform: rotate(360deg); } }
-.ta-bar { width: 70px; height: 4px; border-radius: 999px; background: var(--line2); overflow: hidden; }
-.ta-bar b { display: block; height: 100%; width: 0; background: var(--accent); transition: width .3s; }
+.ta-bar { width: 90px; height: 4px; border-radius: 999px; background: var(--line2); overflow: hidden; }
+.ta-bar b, .dp-bar b { display: block; height: 100%; width: 0; background: var(--accent); transition: width .3s; }
+.paused .ta-bar b, .paused .dp-bar b { background: #f2b93b; }
 .topbar-activity.done .ta-bar b { background: #3bd16f; }
+.topbar-activity.stopped .ta-bar { display: none; }
+.pause-button { display: grid; place-items: center; width: 32px; height: 30px; flex: none; padding: 0; border: 1px solid var(--line2); border-radius: 3px; background: var(--panel2); color: var(--text); }
+.pause-button:hover { background: var(--hover); color: var(--bright); }
+@media (max-width: 1100px) { .ta-bar { display: none; } .ta-words { min-width: 0; } .topbar-activity:not(.hidden) + .profile { display: none; } }
+
+.download-panel { position: fixed; z-index: 25; width: min(400px, calc(100vw - 16px)); padding: 16px 18px; border: 1px solid var(--line2); border-radius: 5px; background: var(--panel); box-shadow: 0 16px 50px #000c; }
+#dp-step { text-transform: uppercase; }
+.download-panel h3 { margin: 5px 0 12px; font-size: 18px; color: var(--bright); }
+.dp-bar { height: 6px; border-radius: 999px; background: var(--line2); overflow: hidden; }
+.download-panel p { margin: 9px 0 0; font-size: 11px; line-height: 1.5; color: var(--muted); overflow-wrap: anywhere; }
+.dp-numbers { display: grid; grid-template-columns: auto 1fr auto auto; gap: 18px; margin: 14px 0; }
+.dp-numbers dd { margin: 0; font-size: 16px; font-weight: 800; color: var(--bright); white-space: nowrap; }
+.dp-numbers dt { font-size: 9px; font-weight: 700; letter-spacing: 1px; color: var(--muted); }
+.dp-numbers .good dd { color: #3ecf7a; }
+.dp-numbers .bad dd { color: #ff6b64; }
+.dp-actions { display: flex; align-items: center; gap: 8px; }
+.dp-actions .quiet { margin-left: auto; }
+
+/* Games that need a look */
+.failed-dialog { width: min(760px, calc(100% - 30px)); height: min(640px, calc(100vh - 40px)); }
+.failed-dialog[open] { display: flex; flex-direction: column; gap: 12px; }
+.fail-filters { display: flex; flex-wrap: wrap; gap: 8px; }
+.fail-filters input { flex: 1; min-width: 160px; padding: 8px 10px; background: var(--panel2); border: 1px solid var(--line2); border-radius: 3px; color: var(--text); font-size: 12px; }
+.fail-list { flex: 1; min-height: 0; overflow: auto; scrollbar-width: thin; scrollbar-color: var(--line2) transparent; }
+.fail-row { display: flex; align-items: center; gap: 12px; padding: 9px 8px 9px 0; border-bottom: 1px solid var(--line); }
+.fail-row > div { flex: 1; min-width: 0; }
+.fail-row b { display: block; font-size: 12px; }
+.fail-row span { display: block; font-size: 11px; color: var(--muted); overflow-wrap: anywhere; }
+.fail-row em { flex: none; font-size: 10px; font-style: normal; font-weight: 800; color: #f2b93b; }
+.fail-row em.bad { color: #ff6b64; }
+.fail-more { margin: 10px 0; }
+.fail-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; font-size: 11px; color: var(--muted); }
+
+/* Game page: version, updates and DLC */
+.addons-button { padding: 0; border: 0; background: none; text-align: left; }
+.addons-button:not(:disabled) span { color: var(--accent); font-weight: 700; }
+.addons-button:disabled { opacity: 1; }
+.addons-button i { display: inline-block; margin-left: 6px; font-style: normal; transition: transform .15s; }
+.addons-button:disabled i { display: none; }
+.addons-button[aria-expanded="true"] i { transform: rotate(90deg); }
+.addon-row, .addon-dlc summary { display: flex; align-items: center; gap: 12px; padding: 9px 0; border-top: 1px solid var(--line); }
+.addon-row:first-child { border-top: 0; padding-top: 0; }
+.addon-row > div, .addon-dlc summary > div { flex: 1; min-width: 0; }
+.addon-row b, .addon-dlc b { display: block; font-size: 12px; }
+.addon-row span, .addon-dlc summary span { display: block; font-size: 11px; color: var(--muted); overflow-wrap: anywhere; }
+.addon-row em { flex: none; padding: 3px 8px; border-radius: 3px; background: var(--panel2); font-size: 10px; font-style: normal; font-weight: 800; color: #f2b93b; }
+.addon-row em.ok { color: #3ecf7a; }
+.addon-dlc summary { list-style: none; cursor: pointer; }
+.addon-dlc summary::-webkit-details-marker { display: none; }
+.addon-dlc summary i { width: 10px; font-style: normal; font-size: 16px; color: var(--accent); transition: transform .15s; }
+.addon-dlc[open] summary i { transform: rotate(90deg); }
+.addon-dlc .addon-row { padding-left: 22px; }
+.addon-dlc .addon-row:first-child { border-top: 1px solid var(--line); padding-top: 9px; }
+.addon-none { margin: 0; padding-top: 10px; border-top: 1px solid var(--line); font-size: 11px; line-height: 1.5; color: var(--muted); }
 
 /* Settings: a saved emulator path whose file isn't found any more */
 .path-picker input.missing { border-color: #c94848; }

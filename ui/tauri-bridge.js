@@ -27,7 +27,10 @@
       storage: () => invoke('storage'),
       restoreRemoved: () => invoke('restore_removed'),
       igdbSetKeys: keys => invoke('igdb_set_keys', { clientId: keys?.clientId ?? '', clientSecret: keys?.clientSecret ?? '' }),
-      igdbFetch: options => invoke('igdb_fetch', { onlyMissing: options?.onlyMissing ?? true }),
+      igdbFetch: options => invoke('igdb_fetch', { onlyMissing: options?.onlyMissing ?? true, titles: options?.titles ?? null }),
+      igdbPause: paused => invoke('igdb_pause', { paused }),
+      onIgdbProblem: on('arcade:igdb-problem'),
+      gameAddons: title => invoke('game_addons', { title }),
       igdbCandidates: (query, title) => invoke('igdb_candidates', { query, title }),
       igdbApply: (title, igdbId) => invoke('igdb_apply', { title, igdbId }),
       onIgdbProgress: on('arcade:igdb-progress'),
@@ -48,6 +51,7 @@
       onUpdateProgress: on('arcade:update-progress'),
       onHomeButton: on('arcade:home-button'),
       onPad: on('arcade:pad'),
+      setFullscreen: full => invoke('set_fullscreen', { full }),
       appVersion: () => tauri.app.getVersion()
     };
     // No browser menu (Back, Reload, Inspect…) on right-click, except in text fields for copy and paste.
@@ -56,7 +60,7 @@
     document.addEventListener('contextmenu', e => { if (!e.target.closest?.('input, textarea')) e.preventDefault(); });
   }
   // consoles.js and stats.js (used by app.js), app.js, then inspect.js, which builds on it.
-  for (const src of ['consoles.js', 'stats.js', 'app.js', 'picker.js', 'storage.js', 'inspect.js', 'bigpicture.js', 'boot.js', 'selects.js', 'update.js']) {
+  for (const src of ['consoles.js', 'stats.js', 'app.js', 'downloads.js', 'picker.js', 'storage.js', 'inspect.js', 'bigpicture.js', 'boot.js', 'selects.js', 'update.js']) {
     const script = document.createElement('script');
     script.src = src;
     script.async = false;
