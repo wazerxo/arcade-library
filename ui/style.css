@@ -578,7 +578,7 @@ dialog::backdrop { background: #050708c9; backdrop-filter: blur(4px); }
 .sg-drive { padding: 14px 16px; border-radius: 4px; background: var(--panel); border: 1px solid var(--line); }
 .sg-drive-line { display: flex; align-items: center; gap: 10px; font-size: 13px; }
 .sg-drive-line b { color: var(--bright); text-decoration: underline; text-underline-offset: 3px; }
-.sg-drive-icon { color: var(--muted); }
+.sg-drive-icon { color: var(--muted); display: block; flex: none; position: relative; top: 1px; }
 #sg-space { font-size: 11px; font-weight: 800; letter-spacing: .6px; color: var(--bright); text-transform: uppercase; }
 .sg-gap { flex: 1; }
 .sg-bar { display: flex; height: 8px; margin: 12px 0 8px; border-radius: 999px; overflow: hidden; background: #2a2d31; }

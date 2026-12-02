@@ -10,7 +10,7 @@
   page.innerHTML = `
     <div class="sg-head"><h1>Storage</h1><button type="button" class="bar-button" id="sg-refresh">MEASURE AGAIN</button></div>
     <div class="sg-drive">
-      <div class="sg-drive-line"><span class="sg-drive-icon">▭</span><b id="sg-root"></b><span class="sg-gap"></span><span id="sg-space"></span></div>
+      <div class="sg-drive-line"><svg class="sg-drive-icon" viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round" d="M1.7 3.6a1 1 0 0 1 1-1h3.1l1.6 1.8h5.9a1 1 0 0 1 1 1v6.2a1 1 0 0 1-1 1H2.7a1 1 0 0 1-1-1z"/></svg><b id="sg-root"></b><span class="sg-gap"></span><span id="sg-space"></span></div>
       <div class="sg-bar" id="sg-bar"></div>
       <div class="sg-legend" id="sg-legend"></div>
     </div>
@@ -53,6 +53,8 @@
     while (n >= 1024 && i < u.length - 1) { n /= 1024; i++; }
     return `${n >= 100 || i === 0 ? Math.round(n) : n.toFixed(n >= 10 ? 1 : 2)} ${u[i]}`;
   }
+  // The "All" entry at the top of the console list shows every game together
+  const ALL = '*all*';
   const sizeOf = g => sizes?.[g.title] ?? null;
   const order = p => { const i = platforms.indexOf(p); return i < 0 ? platforms.length : i; };
   function consoles() {
@@ -80,7 +82,7 @@
 
   function draw() {
     const list = consoles(), total = list.reduce((a, c) => a + c.size, 0);
-    if (!list.some(c => c.name === current)) current = list[0]?.name || '';
+    if (current !== ALL && !list.some(c => c.name === current)) current = ALL;
     el('sg-root').textContent = info.root || 'Your game folder';
     el('sg-space').textContent = sizes === null ? 'Measuring your games…' : info.error ? info.error
       : info.total ? `${bytes(info.free)} free of ${bytes(info.total)}` : `${bytes(total)} of games`;
@@ -95,15 +97,16 @@
     el('sg-legend').innerHTML = sizes === null ? '' : top.map((c, i) => `<span><i style="background:${COLORS[i]}"></i>${esc(c.name.toUpperCase())} <b>${bytes(c.size)}</b></span>`).join('')
       + (rest ? `<span><i style="background:#8a8f96"></i>OTHER CONSOLES <b>${bytes(rest)}</b></span>` : '')
       + (info.total ? `<span><i class="free"></i>FREE <b>${bytes(info.free)}</b></span>` : '');
-    el('sg-consoles').innerHTML = list.map(c => `<button type="button" class="${c.name === current ? 'on' : ''}" data-sg-console="${esc(c.name)}">
-      <span>${esc(c.name)}</span><small>${c.count.toLocaleString()} ${c.count === 1 ? 'game' : 'games'}</small><b>${sizes === null ? '…' : bytes(c.size)}</b></button>`).join('')
+    const everything = { name: ALL, label: 'All', count: games.length, size: total };
+    el('sg-consoles').innerHTML = (list.length ? [everything, ...list] : []).map(c => `<button type="button" class="${c.name === current ? 'on' : ''}" data-sg-console="${esc(c.name)}">
+      <span>${esc(c.label || c.name)}</span><small>${c.count.toLocaleString()} ${c.count === 1 ? 'game' : 'games'}</small><b>${sizes === null ? '…' : bytes(c.size)}</b></button>`).join('')
       || '<p class="sg-empty">No games in your library yet.</p>';
     drawGames();
   }
 
   function rows() {
     const q = el('sg-search').value.trim().toLowerCase(), sort = el('sg-sort').value;
-    const list = games.filter(g => g.platform === current && (!q || g.title.toLowerCase().includes(q)));
+    const list = games.filter(g => (current === ALL || g.platform === current) && (!q || g.title.toLowerCase().includes(q)));
     const by = {
       size: (a, b) => (sizeOf(b) ?? -1) - (sizeOf(a) ?? -1) || a.title.localeCompare(b.title),
       name: (a, b) => a.title.localeCompare(b.title),
