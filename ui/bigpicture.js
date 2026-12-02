@@ -26,7 +26,7 @@
   let hiddenShelves = new Set();
   try { hiddenShelves = new Set(JSON.parse(localStorage.getItem('arcade.bpHidden')) || []); } catch {}
   const RECENT = 'Recently played';
-  const recentGames = () => recent.map(t => games.find(g => g.title === t)).filter(Boolean);
+  const recentGames = () => recent.map(t => byTitle().get(t)).filter(Boolean);
   // The shelves the panel lists: Recently played (when there is something in it), then each console
   function allConsoles() {
     const have = new Set(games.map(g => g.platform));
@@ -34,7 +34,7 @@
   }
   function collect() {
     const out = [], byPlatform = {};
-    const rec = recent.map(t => games.find(g => g.title === t)).filter(g => g && !hiddenShelves.has(g.platform));
+    const rec = recent.map(t => byTitle().get(t)).filter(g => g && !hiddenShelves.has(g.platform));
     if (rec.length && !hiddenShelves.has(RECENT)) out.push({ label: RECENT, games: rec });
     for (const g of games) (byPlatform[g.platform] ||= []).push(g);
     const order = [...platforms, ...Object.keys(byPlatform).filter(p => !platforms.includes(p))];
@@ -100,7 +100,10 @@
     shelves.className = 'bp-shelves';
     rows.forEach((r, i) => {
       r.dims = r.games.map(dims);
-      const tallest = Math.max(...r.dims.map(m => m.h));
+      // Where each flat spine starts, so a move only places the boxes near the selection (not every game)
+      r.prefix = new Float64Array(r.dims.length + 1);
+      r.dims.forEach((m, j) => { r.prefix[j + 1] = r.prefix[j] + m.d + 3; });
+      const tallest = r.dims.reduce((h, m) => Math.max(h, m.h), 0);
       const row = document.createElement('div');
       row.className = 'bp-row';
       r.height = tallest + 92; // kept, so laying the shelves out never has to measure them
@@ -191,25 +194,26 @@
     [...shelves.children].forEach((row, i) => {
       const focused = i === ri;
       row.classList.toggle('dim', !focused);
-      let x = 0, cx = 0;
-      const from = Math.max(0, sel[i] - NEAR), to = sel[i] + NEAR;
+      const r = rows[i], pick = sel[i], from = Math.max(0, pick - NEAR), to = Math.min(pick + NEAR, r.dims.length - 1);
       for (const [j, slot] of row._slots) {
         if ((j < from || j > to) && slot !== pulled && !returning.has(slot)) { slot.remove(); row._slots.delete(j); }
       }
-      rows[i].dims.forEach((m, j) => {
-        const picked = focused && j === sel[i], out = picked && !browsing;
-        const W = out ? m.w + 90 : m.d + 3;
-        if (j === sel[i]) cx = x + W / 2;
-        const slot = row._slots.get(j) || (j >= from && j <= to ? makeSlot(row, i, j) : null);
-        if (!slot) { x += W; return; }
-        slot.style.left = `${x}px`;
+      // The pulled-out box is wider than a spine; the boxes after it move along by the difference
+      const opened = focused && !browsing, mp = r.dims[pick];
+      const width = (j, m) => opened && j === pick ? m.w + 90 : m.d + 3;
+      const extra = mp ? width(pick, mp) - (mp.d + 3) : 0;
+      const xAt = j => r.prefix[j] + (j > pick ? extra : 0);
+      const cx = mp ? xAt(pick) + width(pick, mp) / 2 : 0;
+      for (let j = from; j <= to; j++) if (!row._slots.has(j)) makeSlot(row, i, j);
+      for (const [j, slot] of row._slots) {
+        const m = r.dims[j], picked = focused && j === pick, out = picked && !browsing, W = width(j, m);
+        slot.style.left = `${xAt(j)}px`;
         slot.style.width = `${W}px`;
         const pose = slot.firstElementChild;
         pose.style.left = `${(W - m.w) / 2}px`;
         // A flat spine faces front as it is; a 3D box shows its spine when turned a quarter
         if (!out && slot !== pulled && !returning.has(slot)) pose.style.transform = picked ? 'translateZ(30px) translateY(-14px)' : '';
-        x += W;
-      });
+      }
       row.querySelector('.bp-track').style.transform = `translateX(${-cx}px)`;
       if (focused) focusY = y + rows[i].height * .56;
       y += rows[i].height;

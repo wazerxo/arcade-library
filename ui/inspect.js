@@ -503,6 +503,8 @@
     status = ''; statusError = false;
     el('inspect-case').classList.remove('open');
     paint();
+    // The description and screenshots for the back of the box may still need fetching
+    gameExtras(game).then(filled => { if (filled && g === game && dlg.open) paint(); });
     if (!dlg.open) dlg.showModal();
     dlg.focus(); // not the first button inside, which would show a focus ring on the case
     dlg.classList.remove('shown');

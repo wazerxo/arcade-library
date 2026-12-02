@@ -404,9 +404,9 @@ fn unique_titles(games: &mut [Game], added: &HashSet<usize>) {
 }
 
 /// Pulls in the playtime each emulator records itself, and adds games played there to Recent.
-pub fn import_playtime(st: &AppState, db: &mut Db) {
+pub fn import_playtime(st: &AppState, db: &mut Db) -> bool {
     let emulators = db.emulators();
-    playtime::apply(&mut db.games, &st.app_data, st.documents.as_deref(), &emulators);
+    let changed = playtime::apply(&mut db.games, &st.app_data, st.documents.as_deref(), &emulators);
     let cleared = db.recent_cleared_at();
     let mut last: HashMap<&str, &str> = HashMap::new();
     for g in db.games.iter().rev() {
@@ -422,7 +422,9 @@ pub fn import_playtime(st: &AppState, db: &mut Db) {
     let when = |t: &str| last.get(t).copied().unwrap_or("");
     titles.sort_by(|a, b| when(b).cmp(when(a)));
     titles.truncate(20);
+    let recent_changed = db.recent != titles;
     db.recent = titles;
+    changed || recent_changed
 }
 
 /// Emulator name for display, from its file name: azahar.exe -> Azahar.

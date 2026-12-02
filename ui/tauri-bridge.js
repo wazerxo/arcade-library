@@ -21,6 +21,7 @@
       onPlaytime: on('arcade:playtime'),
       saveLibrary: data => { invoke('save_library', { data }).catch(console.error); },
       gameDetails: title => invoke('game_details', { title }),
+      gameExtras: title => invoke('game_extras', { title }),
       showInFolder: title => invoke('show_in_folder', { title }),
       deleteGame: (title, deleteFiles) => invoke('delete_game', { title, deleteFiles: !!deleteFiles }),
       deleteGames: (titles, deleteFiles) => invoke('delete_games', { titles, deleteFiles: !!deleteFiles }),

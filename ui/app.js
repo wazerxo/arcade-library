@@ -19,7 +19,8 @@ const getSaved=(k,d)=>{try{return JSON.parse(localStorage.getItem(k))??d}catch{r
 const desktopData=window.arcade?.getInitialData?.();
 const imported=(window.arcade?desktopData?.games||[]:window.ROM_MANIFEST||[]).map(g=>({...g,cover:g.cover||''}));
 let games=window.arcade?[...imported]:getSaved('arcade.games',imported.length?imported:sample),favorites=new Set(desktopData?.favorites||getSaved('arcade.favorites',[])),recent=desktopData?.recent||getSaved('arcade.recent',[]),collections=desktopData?.collections||getSaved('arcade.collections',[]),expandedGroups=getSaved('arcade.expandedGroups',{}),activeCollection='',activePlatform='all',listMode=false,favAZ=true,appSettings=desktopData?.settings||{},recentClearedAt='';
-if(imported.length){const demoTitles=new Set(sample.map(g=>g.title));games=games.filter(g=>g.path||!demoTitles.has(g.title));for(const g of imported){const old=games.find(x=>x.path===g.path);if(old){old.platform=g.platform;old.title=g.title;continue}if(!games.some(x=>x.title.toLowerCase()===g.title.toLowerCase()&&x.platform===g.platform))games.push(g)}if(!window.arcade)try{localStorage.setItem('arcade.games',JSON.stringify(games))}catch{}}
+// Browser preview only: merge the ROM manifest into the saved list (the desktop app's list is already the library)
+if(imported.length&&!window.arcade){const demoTitles=new Set(sample.map(g=>g.title));games=games.filter(g=>g.path||!demoTitles.has(g.title));const byPath=new Map(games.map(x=>[x.path,x])),names=new Set(games.map(x=>x.title.toLowerCase()+'|'+x.platform));for(const g of imported){const old=byPath.get(g.path);if(old){old.platform=g.platform;old.title=g.title;continue}if(!names.has(g.title.toLowerCase()+'|'+g.platform))games.push(g)}try{localStorage.setItem('arcade.games',JSON.stringify(games))}catch{}}
 // The desktop app keeps the games in library.json; a copy left in browser storage only takes up its small space
 if(window.arcade)localStorage.removeItem('arcade.games');
 const $=s=>document.querySelector(s);
@@ -37,7 +38,14 @@ function playedLabel(date){const d=new Date(date||NaN);if(Number.isNaN(d.getTime
 // Steam-style "Last played" text: Today, Yesterday, Nov 20 (adds the year when it isn't this year).
 function lastPlayedText(date){const d=new Date(date||NaN);if(Number.isNaN(d.getTime()))return 'Never';const label=playedLabel(date);if(label==='Today'||label==='Yesterday')return label;return d.toLocaleDateString('en-US',d.getFullYear()===new Date().getFullYear()?{month:'short',day:'numeric'}:{month:'short',day:'numeric',year:'numeric'})}
 const playedTime=g=>new Date(g.lastPlayed||0).getTime()||0;
-const byLastPlayed=(a,b)=>playedTime(b)-playedTime(a)||a.title.localeCompare(b.title);
+// One collator compares names far faster than localeCompare, which matters when sorting 50,000 games
+const titleOrder=new Intl.Collator().compare;
+// Replaces an element's HTML only when it changed, so a redraw doesn't make the browser lay out a big sidebar again
+function setHTML(selector,html){const box=$(selector);if(box._html!==html||box.innerHTML===''&&html){box._html=html;box.innerHTML=html}}
+const byLastPlayed=(a,b)=>playedTime(b)-playedTime(a)||titleOrder(a.title,b.title);
+// Games by title, for code that looks up many titles at once (favorites, collections, recent). Built at most once
+// per run of code, then dropped, so it never goes stale.
+let titleIndex=null;function byTitle(){if(!titleIndex){titleIndex=new Map();for(const g of games)if(!titleIndex.has(g.title))titleIndex.set(g.title,g);queueMicrotask(()=>{titleIndex=null})}return titleIndex}
 function recentHTML(list){let previous='';return list.map((g,i)=>{const label=playedLabel(g.lastPlayed),shown=label===previous?'':label;previous=label;const art=i===0&&g.hero?`<img class="wide" src="${esc(g.hero)}" alt="">`:i===0&&g.cover?`<img class="backdrop" src="${esc(g.cover)}" alt=""><img class="front" src="${esc(g.cover)}" alt="">`:coverHTML(g);const info=i===0?`<div class="featured-info"><span class="play-button">▶</span><div><b>TIME PLAYED</b><span>Total: ${hrs(g.hours,playSeconds(g))}</span><span>Last played: ${lastPlayedText(g.lastPlayed)}</span></div></div>`:'';return `<div class="recent-item"><span class="recent-label">${shown}</span><article class="recent-card${i===0?' featured':''}" data-title="${esc(g.title)}" title="${esc(g.title)} · ${esc(g.platform)} · ${hrs(g.hours,playSeconds(g))} · Last played: ${lastPlayedText(g.lastPlayed)}"><div class="recent-cover">${art}</div>${info}</article></div>`}).join('')}
 const libraryConsoles=consoleFilter($('#library-consoles'),'arcade.hiddenConsoles',{override:()=>activePlatform==='all'?null:activePlatform,onChange:()=>{activePlatform='all';render()}});
 function updateShelfArrows(){const shelf=$('#recent');$('#recent-prev').disabled=shelf.scrollLeft<=0;$('#recent-next').disabled=shelf.scrollLeft+shelf.clientWidth>=shelf.scrollWidth-1}
@@ -46,13 +54,13 @@ const CARD_BATCH=240,cardHTML=g=>`<article class="game-card" data-title="${esc(g
 const cardMore=new IntersectionObserver(es=>{if(es.some(e=>e.isIntersecting))moreCards()},{rootMargin:'1200px'});
 function moreCards(){const box=$('#games'),next=cardList.slice(cardShown,cardShown+CARD_BATCH);cardShown+=next.length;box.querySelector('.cards-more')?.remove();box.insertAdjacentHTML('beforeend',next.map(cardHTML).join('')+(cardShown<cardList.length?'<i class="cards-more"></i>':''));const more=box.querySelector('.cards-more');if(more)cardMore.observe(more)}
 function showCards(list){cardList=list;cardShown=0;$('#games').innerHTML='';moreCards()}
-function render(){const q=$('#search').value.toLowerCase().trim();let filtered=games.filter(g=>libraryConsoles.shows(g.platform)&&(!activeCollection||collections.find(c=>c.name===activeCollection)?.games.includes(g.title))&&g.title.toLowerCase().includes(q));const sort=$('#sort').value;filtered.sort(sort==='name'?(a,b)=>a.title.localeCompare(b.title):sort==='platform'?(a,b)=>a.platform.localeCompare(b.platform)||a.title.localeCompare(b.title):sort==='recent'?byLastPlayed:(a,b)=>playSeconds(b)-playSeconds(a));
+function render(){const q=$('#search').value.toLowerCase().trim(),inCollection=activeCollection?new Set(collections.find(c=>c.name===activeCollection)?.games||[]):null;let filtered=games.filter(g=>libraryConsoles.shows(g.platform)&&(!inCollection||inCollection.has(g.title))&&g.title.toLowerCase().includes(q));const sort=$('#sort').value;filtered.sort(sort==='name'?(a,b)=>titleOrder(a.title,b.title):sort==='platform'?(a,b)=>titleOrder(a.platform,b.platform)||titleOrder(a.title,b.title):sort==='recent'?byLastPlayed:(a,b)=>playSeconds(b)-playSeconds(a));
  $('#game-count').textContent=games.length;$('#visible-count').textContent=`(${filtered.length})`;$('#recent-count').textContent=`(${recent.length})`;
  $('#games').classList.toggle('list-view',listMode);showCards(filtered);
-  $('#empty').classList.toggle('hidden',filtered.length>0);$('#empty p').textContent=games.length?(libraryConsoles.all()?'Try another search.':'Try another search, or tick more consoles.'):'Open Settings, choose your game folder and emulators, then press Scan for games.';$('#favorite-count').textContent=`(${[...favorites].filter(n=>games.some(g=>g.title===n)).length})`;$('#favorites').innerHTML=[...favorites].map(n=>games.find(g=>g.title===n)).filter(Boolean).sort((a,b)=>favAZ?bySideName(a,b):playSeconds(b)-playSeconds(a)).map(sideRow).join('')||'<li class="side-hint">Star games to pin them here</li>';
+  $('#empty').classList.toggle('hidden',filtered.length>0);$('#empty p').textContent=games.length?(libraryConsoles.all()?'Try another search.':'Try another search, or tick more consoles.'):'Open Settings, choose your game folder and emulators, then press Scan for games.';$('#favorite-count').textContent=`(${[...favorites].filter(n=>byTitle().has(n)).length})`;setHTML('#favorites',[...favorites].map(n=>byTitle().get(n)).filter(Boolean).sort((a,b)=>favAZ?bySideName(a,b):playSeconds(b)-playSeconds(a)).map(sideRow).join('')||'<li class="side-hint">Star games to pin them here</li>');
  renderSidebar();
  libraryConsoles.refresh();
- const r=recent.map(n=>games.find(g=>g.title===n)).filter(Boolean).sort((a,b)=>playedTime(b)-playedTime(a));$('#recent').innerHTML=r.length?recentHTML(r):'<div style="color:var(--muted);font-size:12px;padding:25px 2px">Games you launch will appear here.</div>';
+ const r=recent.map(n=>byTitle().get(n)).filter(Boolean).sort((a,b)=>playedTime(b)-playedTime(a));$('#recent').innerHTML=r.length?recentHTML(r):'<div style="color:var(--muted);font-size:12px;padding:25px 2px">Games you launch will appear here.</div>';
  // The Stats page is only worked out while it is shown (it goes through every game)
  if(currentPage==='stats')renderStats();updateShelfArrows();if(currentPage==='game')renderGame();
 }
@@ -74,9 +82,9 @@ function renderSidebar(){
  // Consoles and collections share one list, in the order the player dragged them into (Favorites stays on top).
  const byPlatform={};for(const g of games)(byPlatform[g.platform]||=[]).push(g);
  const sections=[...platforms.filter(p=>!hiddenConsoles.has(p)).map(p=>[p,byPlatform[p]||[]]).filter(x=>x[1].length).map(([p,list])=>({key:'console:'+p,html:sideSection('console:'+p,p,list,`<button type="button" class="side-filter${activePlatform===p?' on':''}" data-console="${esc(p)}" title="${activePlatform===p?'Show every game':`Show only ${esc(p)} games`}">${activePlatform===p?'SHOWN':'SHOW'}</button>`)})),
-  ...collections.map((c,i)=>({key:'collection:'+c.name,html:sideSection('collection:'+c.name,c.name,c.games.map(n=>games.find(g=>g.title===n)).filter(Boolean).sort(bySideName),`<button type="button" class="side-filter${activeCollection===c.name?' on':''}" data-collection="${i}" title="${activeCollection===c.name?'Show every game':'Show only this collection'}">${activeCollection===c.name?'SHOWN':'SHOW'}</button>`)}))];
+  ...collections.map((c,i)=>({key:'collection:'+c.name,html:sideSection('collection:'+c.name,c.name,c.games.map(n=>byTitle().get(n)).filter(Boolean).sort(bySideName),`<button type="button" class="side-filter${activeCollection===c.name?' on':''}" data-collection="${i}" title="${activeCollection===c.name?'Show every game':'Show only this collection'}">${activeCollection===c.name?'SHOWN':'SHOW'}</button>`)}))];
  const order=sideOrder||[],rank=k=>{const i=order.indexOf(k);return i<0?order.length:i};
- $('#consoles').innerHTML=sections.map((s,i)=>[s,i]).sort((a,b)=>rank(a[0].key)-rank(b[0].key)||a[1]-b[1]).map(([s])=>s.html).join('');
+ setHTML('#consoles',sections.map((s,i)=>[s,i]).sort((a,b)=>rank(a[0].key)-rank(b[0].key)||a[1]-b[1]).map(([s])=>s.html).join(''));
  $('#collections').innerHTML=''}
 var sideOrder=getSaved('arcade.sideOrder',[]);
 // Console sections removed from the sidebar (right-click › Remove from sidebar). New collection › Console brings them back.
@@ -125,8 +133,8 @@ function openCollectionDialog(title='',edit=-1){const c=collections[edit]||null;
  $('#collection-kind').classList.toggle('hidden',!!c||!removed.length);
  $('#collection-consoles').innerHTML=removed.map(p=>`<label><input type="checkbox" name="console" value="${esc(p)}"><span>${esc(p)}</span><small>${games.filter(g=>g.platform===p).length} games</small></label>`).join('');
  setCollectionKind('collection');
- const order=games.map((g,i)=>[g,i]).sort((a,b)=>a[0].platform.localeCompare(b[0].platform)||bySideName(a[0],b[0]));
- $('#collection-games').innerHTML=order.map(([g,i])=>`<label data-find="${esc((sideName(g)+' '+g.platform).toLowerCase())}"><input type="checkbox" name="member" value="${i}" ${(c?c.games.includes(g.title):title===g.title)?'checked':''}><span>${esc(sideName(g))}</span><small>${esc(g.platform)}</small></label>`).join('');
+ const order=games.map((g,i)=>[g,i]).sort((a,b)=>titleOrder(a[0].platform,b[0].platform)||bySideName(a[0],b[0]));
+ const members=new Set(c?.games||[]);$('#collection-games').innerHTML=order.map(([g,i])=>`<label data-find="${esc((sideName(g)+' '+g.platform).toLowerCase())}"><input type="checkbox" name="member" value="${i}" ${(c?members.has(g.title):title===g.title)?'checked':''}><span>${esc(sideName(g))}</span><small>${esc(g.platform)}</small></label>`).join('');
  collectionDialog.showModal();(c?$('#collection-filter'):form.elements.name).focus()}
 $('#collection-filter').addEventListener('input',e=>{const q=e.target.value.toLowerCase().trim();document.querySelectorAll('#collection-games label').forEach(l=>{l.classList.toggle('hidden',!!q&&!l.dataset.find.includes(q))})});
 $('#close-collection').onclick=$('#cancel-collection').onclick=()=>collectionDialog.close();
@@ -188,7 +196,10 @@ function fileFacts(g){const name=(g.path||'').split(/[\\/]/).pop()||'',groups=[.
 function paletteFor(g){return palettes[Math.abs([...g.title].reduce((a,c)=>a+c.charCodeAt(0),0))%palettes.length]}
 function formatSize(bytes){if(!(bytes>0))return '';const units=['B','KB','MB','GB','TB'];let i=0,n=bytes;while(n>=1024&&i<units.length-1){n/=1024;i++}return `${n.toFixed(n<10&&i>0?1:0)} ${units[i]}`}
 function idLabel(g){return ['GameCube','Wii'].includes(g.platform)?'Disc ID':g.platform==='PS2'?'Disc serial':g.platform==='DS'?'Game code':'Title ID'}
-function openGame(title){if(!games.some(g=>g.title===title))return;currentGame=title;addonsOpen=false;setPage('game');window.scrollTo(0,0);renderGame();
+// Games arrive without their description and with one screenshot (startup stays quick with huge libraries);
+// the rest is fetched when the game is opened. Resolves true when something was filled in.
+async function gameExtras(g){if(!g?.slim||!window.arcade?.gameExtras)return false;if(!g.extrasLoading)g.extrasLoading=window.arcade.gameExtras(g.title).then(x=>{if(x){if(x.summary&&g.info)g.info.summary=x.summary;if(Array.isArray(x.screenshots))g.screenshots=x.screenshots}delete g.slim;return true}).catch(()=>false).finally(()=>{delete g.extrasLoading});return g.extrasLoading}
+function openGame(title){const game=games.find(g=>g.title===title);if(!game)return;currentGame=title;addonsOpen=false;setPage('game');window.scrollTo(0,0);renderGame();gameExtras(game).then(filled=>{if(filled&&currentGame===title)renderGame()});
  loadCompat(title);loadAddons(title);if(window.arcade?.gameDetails&&!gameDetails[title])window.arcade.gameDetails(title).then(d=>{gameDetails[title]=d||{};if(currentGame===title)renderGame()}).catch(()=>{gameDetails[title]={}})}
 function saveSoon(){clearTimeout(saveTimer);saveTimer=setTimeout(save,500)}
 function renderGame(){const g=games.find(x=>x.title===currentGame);if(!g)return;const f=fileFacts(g),d=gameDetails[g.title],desktop=!!window.arcade,p=paletteFor(g);
@@ -278,7 +289,7 @@ $('#igdb-save').onclick=async()=>{if(!window.arcade){igdbStatus('Available in th
  if(id!==(igdbState.clientId||'')||secret){const r=await window.arcade.igdbSetKeys({clientId:id,clientSecret:secret});igdbState={...igdbState,...r};messages.push(r.ok?'IGDB keys work.':r.error)}
  if(key){const r=await window.arcade.sgdbSetKey(key);igdbState={...igdbState,...r};messages.push(r.ok?'SteamGridDB key works.':r.error)}
  $('#igdb-client-secret').value='';$('#sgdb-key').value='';renderIgdbSettings();igdbStatus(messages.length?messages.join(' ')+(messages.every(m=>/works\.$/.test(m))?' Press Get game info.':''):'Nothing new to save.')};
-window.arcade?.onGameUpdated?.(u=>{const g=games.find(x=>x.title===u.title);if(!g)return;Object.assign(g,{cover:u.cover,hero:u.hero,heroSource:u.heroSource,heroPinned:u.heroPinned,screenshots:u.screenshots,info:u.info,infoMiss:u.infoMiss,heroMiss:u.heroMiss});renderSoon()});
+window.arcade?.onGameUpdated?.(u=>{const g=games.find(x=>x.title===u.title);if(!g)return;Object.assign(g,{cover:u.cover,hero:u.hero,heroSource:u.heroSource,heroPinned:u.heroPinned,screenshots:u.screenshots,info:u.info,infoMiss:u.infoMiss,heroMiss:u.heroMiss,slim:undefined});renderSoon()});
 // Game info arrives game by game: the page is redrawn at most every 2 seconds, not after each one
 let renderTimer=0;function renderSoon(){if(renderTimer)return;renderTimer=setTimeout(()=>{renderTimer=0;render();if(currentPage==='game'&&currentGame)renderGame?.()},2000)}
 // Fixing a wrong match by hand.
@@ -308,7 +319,7 @@ $('#game-banner').onclick=async()=>{if(!window.arcade)return;const g=games.find(
 $('#close-banner').onclick=()=>bannerDialog.close();
 $('#banner-results').addEventListener('click',async e=>{const b=e.target.closest('[data-hero-id]');if(!b)return;$('#banner-results').innerHTML='<p>Downloading banner…</p>';try{const u=await window.arcade.sgdbPick(bannerDialog.dataset.title,b.dataset.heroId==='none'?'none':Number(b.dataset.heroId));const g=games.find(x=>x.title===u.title);if(g)Object.assign(g,{hero:u.hero,heroSource:u.heroSource,heroPinned:u.heroPinned});bannerDialog.close();render()}catch(error){$('#banner-results').innerHTML=`<p>${esc(String(error.message||error).replace(/^Error invoking remote method '[^']+': (Error: )?/,''))}</p>`}});
 $('#match-form').addEventListener('submit',e=>{e.preventDefault();searchMatches()});
-$('#match-results').addEventListener('click',async e=>{const b=e.target.closest('[data-igdb-id]');if(!b)return;$('#match-results').innerHTML='<p>Downloading art and details…</p>';try{const u=await window.arcade.igdbApply(matchDialog.dataset.title,Number(b.dataset.igdbId));const g=games.find(x=>x.title===u.title);if(g)Object.assign(g,{cover:u.cover,hero:u.hero,heroSource:u.heroSource,heroPinned:u.heroPinned,screenshots:u.screenshots,info:u.info,infoMiss:u.infoMiss,heroMiss:u.heroMiss});save();window.infoFixed?.(u.title);matchDialog.close();render();if(currentPage==='game'&&currentGame===u.title)renderGame()}catch(error){$('#match-results').innerHTML=`<p>${esc(String(error.message||error))}</p>`}});
+$('#match-results').addEventListener('click',async e=>{const b=e.target.closest('[data-igdb-id]');if(!b)return;$('#match-results').innerHTML='<p>Downloading art and details…</p>';try{const u=await window.arcade.igdbApply(matchDialog.dataset.title,Number(b.dataset.igdbId));const g=games.find(x=>x.title===u.title);if(g)Object.assign(g,{cover:u.cover,hero:u.hero,heroSource:u.heroSource,heroPinned:u.heroPinned,screenshots:u.screenshots,info:u.info,infoMiss:u.infoMiss,heroMiss:u.heroMiss,slim:undefined});save();window.infoFixed?.(u.title);matchDialog.close();render();if(currentPage==='game'&&currentGame===u.title)renderGame()}catch(error){$('#match-results').innerHTML=`<p>${esc(String(error.message||error))}</p>`}});
 for(const [id,direction] of [['#recent-prev',-1],['#recent-next',1]])$(id).onclick=()=>$('#recent').scrollBy({left:direction*$('#recent').clientWidth*.8,behavior:'smooth'});
 $('#recent').addEventListener('scroll',updateShelfArrows);new ResizeObserver(updateShelfArrows).observe($('#recent'));
 render();

@@ -62,7 +62,10 @@ impl AppState {
                 std::fs::create_dir_all(dir)?;
             }
             let tmp = self.db_file.with_extension("json.tmp");
-            std::fs::write(&tmp, serde_json::to_string_pretty(&db.to_value())?)?;
+            let mut file = std::io::BufWriter::new(std::fs::File::create(&tmp)?);
+            db.write_json(&mut file)?;
+            std::io::Write::flush(&mut file)?;
+            drop(file);
             std::fs::rename(&tmp, &self.db_file)
         })();
         if let Err(e) = result {
@@ -123,23 +126,74 @@ async fn blocking<T: Send + 'static>(st: &Arc<AppState>, f: impl FnOnce(&AppStat
 }
 
 #[tauri::command]
-async fn initial_data(st: St<'_>) -> Res<Value> {
+async fn initial_data(st: St<'_>) -> Res<tauri::ipc::Response> {
+    // Sent as ready-made JSON text, written straight from the library, so a big library isn't copied first.
+    // Each game without its description and with only its first screenshot (about 40% of a big library):
+    // the game page asks for the rest with game_extras. "slim" tells the page something was left out.
+    struct Slim<'a>(&'a db::Game);
+    impl serde::Serialize for Slim<'_> {
+        fn serialize<S: serde::Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+            use serde::ser::SerializeMap;
+            let mut m = s.serialize_map(None)?;
+            let mut slim = false;
+            for (k, v) in self.0 {
+                match (k.as_str(), v) {
+                    ("screenshots", Value::Array(list)) if list.len() > 1 => {
+                        m.serialize_entry(k, &list[..1])?;
+                        slim = true;
+                    }
+                    ("info", Value::Object(info)) if info.contains_key("summary") => {
+                        m.serialize_entry(k, &NoSummary(info))?;
+                        slim = true;
+                    }
+                    _ => m.serialize_entry(k, v)?,
+                }
+            }
+            if slim {
+                m.serialize_entry("slim", &true)?;
+            }
+            m.end()
+        }
+    }
+    struct NoSummary<'a>(&'a serde_json::Map<String, Value>);
+    impl serde::Serialize for NoSummary<'_> {
+        fn serialize<S: serde::Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+            s.collect_map(self.0.iter().filter(|(k, _)| *k != "summary"))
+        }
+    }
+    struct SlimGames<'a>(&'a [db::Game]);
+    impl serde::Serialize for SlimGames<'_> {
+        fn serialize<S: serde::Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+            s.collect_seq(self.0.iter().map(Slim))
+        }
+    }
+    #[derive(serde::Serialize)]
+    struct Initial<'a> {
+        games: SlimGames<'a>,
+        favorites: &'a [Value],
+        recent: &'a [String],
+        collections: &'a [Value],
+        settings: &'a serde_json::Map<String, Value>,
+        igdb: Value,
+        removed: usize,
+        pending: Value,
+    }
     blocking(&st, |st| {
         let mut db = st.db();
         let mut pending = Vec::new();
         if db.games.is_empty() {
             pending = library::scan_roms(st, &mut db, library::Accept::Auto).pending;
-        } else {
-            library::import_playtime(st, &mut db);
+        } else if library::import_playtime(st, &mut db) {
+            // Saved only when the emulators' playtime changed something
             st.write(&db);
         }
-        json!({
-            "games": db.games, "favorites": db.favorites, "recent": db.recent,
-            "collections": db.collections, "settings": db.settings, "igdb": igdb::status(&db), "removed": library::removed_paths(&db).len(),
-            "pending": choices(pending),
-        })
+        let initial = Initial {
+            games: SlimGames(&db.games), favorites: &db.favorites, recent: &db.recent, collections: &db.collections, settings: &db.settings,
+            igdb: igdb::status(&db), removed: library::removed_paths(&db).len(), pending: choices(pending),
+        };
+        serde_json::to_string(&initial).map(tauri::ipc::Response::new).map_err(|e| e.to_string())
     })
-    .await
+    .await?
 }
 
 #[tauri::command]
@@ -296,6 +350,17 @@ async fn save_library(st: St<'_>, data: Value) -> Res<()> {
 #[tauri::command]
 async fn game_details(st: St<'_>, title: String) -> Res<Value> {
     blocking(&st, move |st| library::details(&st.db(), &title)).await
+}
+
+/// What initial_data leaves out of a game: its description and all its screenshots.
+#[tauri::command]
+fn game_extras(st: St<'_>, title: String) -> Value {
+    let db = st.db();
+    let Some(game) = db.game(&title) else { return Value::Null };
+    json!({
+        "summary": game.get("info").and_then(|i| i.get("summary")).cloned().unwrap_or(Value::Null),
+        "screenshots": game.get("screenshots").cloned().unwrap_or(Value::Null),
+    })
 }
 
 /// The game's version, updates and DLC, for its page.
@@ -722,6 +787,7 @@ fn main() {
             browse_folder,
             save_library,
             game_details,
+            game_extras,
             game_addons,
             show_in_folder,
             delete_game,

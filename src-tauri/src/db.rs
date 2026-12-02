@@ -206,6 +206,23 @@ impl Db {
         self.extra.insert("pathsChecked".into(), true.into());
     }
 
+    /// Writes the library as JSON straight from the games, without copying them first (a copy of 50,000 games
+    /// takes a moment and doubles the memory used).
+    pub fn write_json(&self, out: impl std::io::Write) -> serde_json::Result<()> {
+        use serde::ser::{SerializeMap, Serializer};
+        let mut s = serde_json::Serializer::new(out);
+        let mut m = s.serialize_map(None)?;
+        m.serialize_entry("games", &self.games)?;
+        m.serialize_entry("favorites", &self.favorites)?;
+        m.serialize_entry("recent", &self.recent)?;
+        m.serialize_entry("collections", &self.collections)?;
+        m.serialize_entry("settings", &self.settings)?;
+        for (k, v) in &self.extra {
+            m.serialize_entry(k, v)?;
+        }
+        m.end()
+    }
+
     pub fn to_value(&self) -> Value {
         let mut o = Map::new();
         o.insert("games".into(), Value::Array(self.games.iter().cloned().map(Value::Object).collect()));
