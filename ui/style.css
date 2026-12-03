@@ -271,6 +271,7 @@ dialog::backdrop { background: #050708c9; backdrop-filter: blur(4px); }
 #collection-form > label { display: block; margin: 15px 0; color: var(--muted); font-size: 10px; font-weight: 700; letter-spacing: .8px; }
 #collection-form > label input { display: block; width: 100%; margin-top: 7px; padding: 10px; background: var(--panel2); border: 1px solid var(--line2); border-radius: 3px; color: var(--text); font-size: 12px; font-weight: 400; letter-spacing: 0; }
 .dialog-actions { display: flex; justify-content: flex-end; gap: 12px; margin-top: 22px; }
+.notes-gap { flex: 1; }
 .remove-dialog { overflow: hidden; }
 .remove-dialog h2 { overflow-wrap: anywhere; }
 .remove-text { margin: 14px 0 0; color: var(--muted); font-size: 12px; }

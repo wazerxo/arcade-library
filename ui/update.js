@@ -1,6 +1,8 @@
 // Updates: a few seconds after Arcade opens it asks GitHub whether a newer version is out. If so, a banner offers
 // to install it; Arcade downloads it, checks it was signed with Arcade's key, installs it and restarts.
 // Settings shows the version and has a Check for updates button. "What's new" shows the release's patch notes.
+// When Arcade opens and finds an update, the patch notes open by themselves with Update now, Remind me later
+// (asks again next time Arcade opens) and Skip this version (not offered again until a newer one is out).
 (() => {
   if (!window.arcade?.updateCheck) return;
 
@@ -20,6 +22,8 @@
   const $u = id => document.getElementById(id);
 
   let found = null, installing = false;
+  const SKIP = 'arcade.skipVersion';
+  const skipped = () => { try { return localStorage.getItem(SKIP) || ''; } catch { return ''; } };
   // Patch notes: "What's new" opens them in a window. They are also kept when an update is installed, and shown
   // once when the new version first opens. Notes are plain text: "## " starts a heading, "- " a bullet.
   const notesDialog = document.createElement('dialog');
@@ -44,13 +48,19 @@
     return out.join('') || '<p>No notes for this version.</p>';
   }
   function showNotes(version, notes, installed) {
-    $u('notes-eyebrow').textContent = installed ? 'UPDATED' : "WHAT'S NEW";
+    $u('notes-eyebrow').textContent = installed ? 'UPDATED' : found && !installing ? `UPDATE AVAILABLE · YOU HAVE ${found.current}` : "WHAT'S NEW";
     $u('notes-title').textContent = installed ? `Arcade is now on ${version}` : `What's new in Arcade ${version}`;
     $u('notes-body').innerHTML = notesHTML(notes);
     $u('notes-actions').innerHTML = !installed && found && !installing
-      ? '<button type="button" class="quiet" id="notes-later">LATER</button><button type="button" class="primary" id="notes-update">UPDATE NOW</button>'
+      ? '<button type="button" class="quiet" id="notes-skip">SKIP THIS VERSION</button><span class="notes-gap"></span><button type="button" class="quiet" id="notes-later">REMIND ME LATER</button><button type="button" class="primary" id="notes-update">UPDATE NOW</button>'
       : '<button type="button" class="primary" id="notes-ok">OK</button>';
     for (const id of ['notes-later', 'notes-ok']) { const b = $u(id); if (b) b.onclick = () => notesDialog.close(); }
+    const skip = $u('notes-skip');
+    if (skip) skip.onclick = () => {
+      try { localStorage.setItem(SKIP, version); } catch {}
+      notesDialog.close();
+      banner.classList.add('hidden');
+    };
     const u = $u('notes-update');
     if (u) u.onclick = () => { notesDialog.close(); install(); };
     if (!notesDialog.open) notesDialog.showModal();
@@ -78,6 +88,9 @@
     if (byHand) $u('update-status').textContent = 'Checking…';
     try {
       const info = await window.arcade.updateCheck();
+      // A version the player skipped stays quiet on startup; checking by hand still offers it
+      if (info && !byHand && info.version === skipped()) return;
+      if (info && !byHand) { show(info); if (!notesDialog.open) showNotes(info.version, info.notes, false); return; }
       if (info) { show(info); if (byHand) $u('update-status').textContent = `Arcade ${info.version} is available. Use the banner at the top to install it.`; }
       else if (byHand) $u('update-status').textContent = 'You have the newest version.';
     } catch (error) {

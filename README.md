@@ -6,7 +6,7 @@ A Windows desktop library and launcher for your emulator games, with favorites, 
 
 Get the installer (`Arcade-Library_…_x64-setup.exe`) from the [latest release](https://github.com/wazerxo/arcade-library/releases/latest). Windows may say "Windows protected your PC" because the installer isn't code-signed: click **More info**, then **Run anyway**. Then follow [Setting up](#setting-up).
 
-Arcade checks for a new version each time it opens and offers to install it.
+Arcade checks for a new version each time it opens and shows its patch notes, with **Update now**, **Remind me later** (asks again next time) and **Skip this version** (not offered again until a newer one is out; **Check for updates** in Settings still finds it).
 
 ## Setting up
 
