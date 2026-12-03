@@ -1,11 +1,14 @@
 //! Controllers, read by the desktop app instead of the page: the webview doesn't see every pad (PlayStation pads
 //! often not at all), and never sees the home button. A background thread reads Xbox-style pads through XInput's
-//! hidden "get state with guide button" call, and DualShock 4 / DualSense pads from their raw HID reports.
+//! hidden "get state with guide button" call, and DualShock 4 / DualSense pads from their raw HID reports. On
+//! Linux every pad is read through evdev (gilrs).
 //!  - The home button (Xbox guide, PS button) brings Arcade to the front and opens Big Picture, as in Steam.
 //!  - The other buttons are sent to the page as "arcade:pad" events ({ button, playstation }) while Arcade's window
 //!    has focus; "playstation" says which kind of pad it was, so the page can show its button symbols.
 //! While a game Arcade started is running, nothing is sent: the pad belongs to the game.
-use std::{collections::HashMap, thread, time::{Duration, Instant}};
+#[cfg(windows)]
+use std::collections::HashMap;
+use std::{thread, time::{Duration, Instant}};
 use tauri::{AppHandle, Emitter, Manager};
 
 pub const HOME_EVENT: &str = "arcade:home-button";
@@ -32,13 +35,12 @@ pub fn watch(app: AppHandle) {
     thread::Builder::new()
         .name("controller".into())
         .spawn(move || {
-            let xinput = XInput::load();
-            let mut sony = Sony::new();
+            let mut pads = Pads::new();
             let mut was = Pad::default();
             let mut playstation = false; // which kind of pad was pressed last, so the page can draw its buttons
             let mut next_repeat: [Option<Instant>; 4] = [None; 4];
             loop {
-                let (xbox, ps) = (xinput.as_ref().map_or(Pad::default(), XInput::read).0, sony.read().0);
+                let (xbox, ps) = pads.read();
                 let now = xbox | ps;
                 let pressed = now & !was.0;
                 if pressed & ps != 0 {
@@ -158,24 +160,72 @@ fn xinput_buttons(s: &[u8]) -> u16 {
     let map = [(0x0001, UP), (0x0002, DOWN), (0x0004, LEFT), (0x0008, RIGHT), (0x0010, START), (0x0100, LB), (0x0200, RB), (0x0400, HOME), (0x1000, A), (0x2000, B), (0x4000, X), (0x8000, Y)];
     map.iter().filter(|(x, _)| w & x != 0).fold(0, |b, (_, ours)| b | ours) | stick(lx, -ly) // XInput's y points up
 }
-#[cfg(not(windows))]
-struct XInput;
-#[cfg(not(windows))]
-impl XInput {
-    fn load() -> Option<Self> { None }
-    fn read(&self) -> Pad { Pad::default() }
+/// All pads: (buttons on Xbox-style pads, buttons on PlayStation pads).
+#[cfg(windows)]
+struct Pads {
+    xinput: Option<XInput>,
+    sony: Sony,
+}
+#[cfg(windows)]
+impl Pads {
+    fn new() -> Self {
+        Self { xinput: XInput::load(), sony: Sony::new() }
+    }
+    fn read(&mut self) -> (u16, u16) {
+        (self.xinput.as_ref().map_or(0, |x| x.read().0), self.sony.read().0)
+    }
+}
+
+// ---------- Linux: every pad through evdev ----------
+// Linux's own drivers (xpad, hid-playstation, hid-nintendo...) show all pads alike, guide / PS button included.
+#[cfg(target_os = "linux")]
+struct Pads(Option<gilrs::Gilrs>);
+#[cfg(target_os = "linux")]
+impl Pads {
+    fn new() -> Self {
+        Self(gilrs::Gilrs::new().ok())
+    }
+    fn read(&mut self) -> (u16, u16) {
+        use gilrs::{Axis, Button};
+        let Some(g) = self.0.as_mut() else { return (0, 0) };
+        while g.next_event().is_some() {}
+        let map = [(Button::DPadUp, UP), (Button::DPadDown, DOWN), (Button::DPadLeft, LEFT), (Button::DPadRight, RIGHT), (Button::South, A), (Button::East, B), (Button::West, X), (Button::North, Y), (Button::LeftTrigger, LB), (Button::RightTrigger, RB), (Button::Start, START), (Button::Mode, HOME)];
+        let (mut xbox, mut ps) = (0, 0);
+        for (_, pad) in g.gamepads() {
+            // gilrs' y points up
+            let b = map.iter().filter(|(btn, _)| pad.is_pressed(*btn)).fold(0, |b, (_, ours)| b | ours) | stick(pad.value(Axis::LeftStickX), -pad.value(Axis::LeftStickY));
+            if pad.vendor_id() == Some(SONY) {
+                ps |= b;
+            } else {
+                xbox |= b;
+            }
+        }
+        (xbox, ps)
+    }
+}
+
+#[cfg(not(any(windows, target_os = "linux")))]
+struct Pads;
+#[cfg(not(any(windows, target_os = "linux")))]
+impl Pads {
+    fn new() -> Self { Pads }
+    fn read(&mut self) -> (u16, u16) { (0, 0) }
 }
 
 // ---------- PlayStation pads ----------
 const SONY: u16 = 0x054c;
+#[cfg(windows)]
 const DUALSENSE: [u16; 2] = [0x0ce6, 0x0df2];
+#[cfg(windows)]
 const DUALSHOCK4: [u16; 3] = [0x05c4, 0x09cc, 0x0ba0];
 
+#[cfg(windows)]
 struct Sony {
     api: Option<hidapi::HidApi>,
     pads: HashMap<String, (hidapi::HidDevice, bool, u16)>, // path -> (device, is DualSense, buttons down)
     looked: Option<Instant>,
 }
+#[cfg(windows)]
 impl Sony {
     fn new() -> Self {
         Self { api: hidapi::HidApi::new().ok(), pads: HashMap::new(), looked: None }
@@ -235,6 +285,7 @@ impl Sony {
 
 /// The buttons in a DualShock 4 / DualSense input report (USB, and the short and full Bluetooth ones).
 /// Cross is A, circle B, square X, triangle Y, L1 LB, R1 RB, Options Start, PS the home button.
+#[cfg_attr(not(windows), allow(dead_code))]
 fn sony_buttons(r: &[u8], dualsense: bool) -> Option<u16> {
     // Where the left stick and the first button byte are in each report
     let (sticks, at) = match (r.first()?, dualsense) {

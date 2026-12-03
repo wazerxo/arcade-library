@@ -1,10 +1,17 @@
 # Arcade Library
 
-A Windows desktop library and launcher for your emulator games, with favorites, collections and playtime tracking.
+A Windows and Linux desktop library and launcher for your emulator games, with favorites, collections and playtime tracking.
 
 ## Download
 
-Get the installer (`Arcade-Library_…_x64-setup.exe`) from the [latest release](https://github.com/wazerxo/arcade-library/releases/latest). Windows may say "Windows protected your PC" because the installer isn't code-signed: click **More info**, then **Run anyway**. Then follow [Setting up](#setting-up).
+**Windows:** get the installer (`Arcade-Library_…_x64-setup.exe`) from the [latest release](https://github.com/wazerxo/arcade-library/releases/latest). Windows may say "Windows protected your PC" because the installer isn't code-signed: click **More info**, then **Run anyway**. Then follow [Setting up](#setting-up).
+
+**Linux:** get the AppImage (`Arcade-Library_…_x86_64.AppImage`) from the same release, make it executable (right-click → Properties → *Allow executing as program*, or `chmod +x Arcade-Library_*.AppImage`) and open it. It runs on Ubuntu 22.04 and newer, and other distributions of the same age; if it doesn't start, install `libfuse2` (Ubuntu: `sudo apt install libfuse2t64`, or `libfuse2` on 22.04). On Linux:
+- Emulators can be AppImages, installed programs (`/usr/bin/pcsx2-qt`) or Flatpaks (`/var/lib/flatpak/exports/bin/net.pcsx2.PCSX2`); choose the file in Settings like on Windows. An AppImage must be executable too.
+- RetroArch cores are found in RetroArch's own config folder (AppImage, Flatpak or Snap) or the system's `libretro` folder.
+- Deleted games go to the Trash. Arcade's library and art are in `~/.local/share/com.arcade.library`.
+- Controllers are read through Linux's own drivers; Xbox, PlayStation and most other pads work, home button included.
+- Playtime that emulators record on their own is read from their Linux folders (`~/.config`, `~/.local/share`, and Flatpak or Snap installs) as well as portable folders next to them.
 
 Arcade checks for a new version each time it opens and shows its patch notes, with **Update now**, **Remind me later** (asks again next time) and **Skip this version** (not offered again until a newer one is out; **Check for updates** in Settings still finds it).
 
@@ -126,6 +133,8 @@ To build a Windows installer (written to `src-tauri\target\release\bundle\nsis\`
 npm run dist
 ```
 
+On Linux (Ubuntu 22.04 or newer) it needs Rust, Node.js and `sudo apt install libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libudev-dev libssl-dev patchelf`; `npx tauri build --bundles appimage` writes the AppImage to `src-tauri/target/release/bundle/appimage/`.
+
 To run the tests:
 
 ```powershell
@@ -139,3 +148,11 @@ powershell -ExecutionPolicy Bypass -File scripts\release.ps1 -Version 1.0.1 -Not
 ```
 
 This sets the version, builds a signed installer, and publishes a GitHub release with it and `latest.json`, which installed copies read to find the update. The notes are what **What's new** shows in Arcade: plain text where `## ` starts a heading and `- ` a bullet. It needs the signing key at `%USERPROFILE%\.tauri\arcade-updater.key` (keep a backup: without it, installed copies can never be updated again) and the GitHub CLI logged in (`gh auth login`). Leave out `-Publish` to only build the files into `release\`.
+
+Publishing the release starts the **Linux AppImage** GitHub Action (`.github/workflows/linux.yml`), which builds the AppImage on GitHub, signs it and adds it and its `linux-x86_64` entry in `latest.json` to the same release, about 15 minutes later. Until then Linux copies simply see no update. It signs with the same key, kept as the repository secret `TAURI_SIGNING_PRIVATE_KEY`; set it once with:
+
+```powershell
+gh secret set TAURI_SIGNING_PRIVATE_KEY --repo wazerxo/arcade-library --body (Get-Content $env:USERPROFILE\.tauri\arcade-updater.key -Raw)
+```
+
+To build the AppImage for a release that's already out, run the Action by hand: Actions → Linux AppImage → Run workflow, with the tag (`v2.2.7`).

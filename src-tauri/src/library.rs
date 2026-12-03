@@ -132,8 +132,15 @@ fn new_game(title: String, platform: &str, path: &Path) -> Game {
 
 /// True when a game's file or folder is gone while its drive is there. A game on a drive that isn't
 /// plugged in stays in the library, so its playtime isn't lost.
+#[cfg(windows)]
 fn file_deleted(path: &Path) -> bool {
     !path.exists() && path.ancestors().last().is_some_and(|drive| !drive.as_os_str().is_empty() && drive.exists())
+}
+/// Linux has no drive letters (every path starts at "/"), so a game counts as deleted only when the folder it
+/// was in is still there: on an unplugged drive that folder is gone too.
+#[cfg(not(windows))]
+fn file_deleted(path: &Path) -> bool {
+    !path.exists() && path.parent().is_some_and(|dir| !dir.as_os_str().is_empty() && dir.is_dir())
 }
 
 /// Every game in the ROM folders, except those removed from the library with their files kept.
@@ -257,7 +264,7 @@ fn scan_retro(root: &Path, retroarch: &str) -> Vec<Game> {
         }
     }
     // Then RetroArch's own databases, for arcade games no gamelist names (read once each)
-    let rdb_dir = Path::new(retroarch).parent().map(|d| d.join("database").join("rdb"));
+    let rdb_dir = retro::rdb_dir(retroarch);
     let mut rdbs: HashMap<&str, HashMap<String, String>> = HashMap::new();
     for (dir, system) in dirs {
         let names = retro::gamelist(&dir);
@@ -495,7 +502,20 @@ fn disk_space(dir: &str) -> Option<(u64, u64)> {
     let ok = unsafe { GetDiskFreeSpaceExW(wide.as_ptr(), &mut free, &mut total, &mut all_free) };
     (ok != 0).then_some((free, total))
 }
-#[cfg(not(windows))]
+#[cfg(target_os = "linux")]
+fn disk_space(dir: &str) -> Option<(u64, u64)> {
+    use std::os::unix::ffi::OsStrExt;
+    if dir.is_empty() {
+        return None;
+    }
+    let path = std::ffi::CString::new(std::ffi::OsStr::new(dir).as_bytes()).ok()?;
+    // SAFETY: a nul-terminated path and a zeroed statvfs for the call to fill
+    let mut s: libc::statvfs = unsafe { std::mem::zeroed() };
+    let ok = unsafe { libc::statvfs(path.as_ptr(), &mut s) } == 0;
+    let block = s.f_frsize as u64;
+    ok.then_some((s.f_bavail as u64 * block, s.f_blocks as u64 * block))
+}
+#[cfg(not(any(windows, target_os = "linux")))]
 fn disk_space(_: &str) -> Option<(u64, u64)> {
     None
 }
@@ -634,7 +654,7 @@ pub fn delete_targets(path: &Path, root: &Path) -> Result<Vec<PathBuf>, String> 
         None
     };
     if let Some(dir) = folder {
-        let inside = !root.as_os_str().is_empty() && path_key(&dir.to_string_lossy()).starts_with(&(path_key(&root.to_string_lossy()).trim_end_matches(['\\', '/']).to_string() + "\\"));
+        let inside = !root.as_os_str().is_empty() && path_key(&dir.to_string_lossy()).starts_with(&(path_key(&root.to_string_lossy()).trim_end_matches(['\\', '/']).to_string() + std::path::MAIN_SEPARATOR_STR));
         let depth = dir.strip_prefix(root).map(|r| r.components().count()).unwrap_or(0);
         if !inside || depth < 2 {
             return Err("This game's folder is outside your game folder, so Arcade won't delete it. Use Show in folder to delete it yourself.".into());
@@ -662,7 +682,7 @@ pub fn delete_targets(path: &Path, root: &Path) -> Result<Vec<PathBuf>, String> 
 }
 
 /// Sends files and folders to the Recycle Bin. Windows asks first when one is too big for it.
-
+#[cfg(windows)]
 pub fn recycle(paths: &[PathBuf], hwnd: isize) -> Result<(), String> {
     use std::os::windows::ffi::OsStrExt;
     use windows_sys::Win32::UI::Shell::{SHFileOperationW, FOF_ALLOWUNDO, FOF_NOCONFIRMATION, FOF_NOERRORUI, FOF_SILENT, FOF_WANTNUKEWARNING, FO_DELETE, SHFILEOPSTRUCTW};
@@ -689,6 +709,15 @@ pub fn recycle(paths: &[PathBuf], hwnd: isize) -> Result<(), String> {
         } else {
             format!("The game could not be deleted (error {code}). Close its emulator if it's running and try again.")
         });
+    }
+    Ok(())
+}
+/// Sends files and folders to the Trash (the freedesktop one that file managers show).
+#[cfg(not(windows))]
+pub fn recycle(paths: &[PathBuf], _: isize) -> Result<(), String> {
+    trash::delete_all(paths).map_err(|e| format!("The game could not be moved to the Trash ({e}). Close its emulator if it's running and try again."))?;
+    if paths.iter().any(|p| p.exists()) {
+        return Err("The game could not be moved to the Trash. Close its emulator if it's running and try again.".into());
     }
     Ok(())
 }

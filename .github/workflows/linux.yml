@@ -1,0 +1,64 @@
+# Builds the Linux AppImage for each release and adds it to that release, with its entry in latest.json so
+# Linux copies of Arcade find their updates too. scripts/release.ps1 publishes the release (Windows installer
+# and latest.json); this then runs on its own. It needs the updater signing key as the repository secret
+# TAURI_SIGNING_PRIVATE_KEY (see README, "Releasing an update").
+name: Linux AppImage
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Release tag to build, for example v2.2.7
+        required: true
+
+permissions:
+  contents: write
+
+jobs:
+  appimage:
+    runs-on: ubuntu-22.04 # the oldest supported Ubuntu, so the AppImage runs on as many distributions as possible
+    env:
+      TAG: ${{ github.event.release.tag_name || inputs.tag }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.TAG }}
+
+      - name: Linux libraries
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libudev-dev libssl-dev patchelf file
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+
+      - run: npm ci
+
+      - name: Build the AppImage
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ""
+        run: npx tauri build --bundles appimage
+
+      - name: Add it to the release
+        run: |
+          version="${TAG#v}"
+          built=$(ls src-tauri/target/release/bundle/appimage/*.AppImage)
+          name="Arcade-Library_${version}_x86_64.AppImage" # no spaces, which GitHub would change
+          cp "$built" "$name"
+          gh release download "$TAG" --pattern latest.json --clobber
+          jq --arg sig "$(cat "$built.sig")" --arg url "https://github.com/$GITHUB_REPOSITORY/releases/download/$TAG/$name" \
+            '.platforms["linux-x86_64"] = { signature: $sig, url: $url }' latest.json > latest.new
+          mv latest.new latest.json
+          gh release upload "$TAG" "$name" latest.json --clobber

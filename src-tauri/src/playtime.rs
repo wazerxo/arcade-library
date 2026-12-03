@@ -253,16 +253,48 @@ fn retroarch_log_dir(dir: &Path) -> PathBuf {
         if value.is_empty() || value == "default" {
             return None;
         }
-        // ":\folder" means a folder next to retroarch.exe
-        Some(match value.strip_prefix(':') {
-            Some(rest) => dir.join(rest.trim_start_matches(['\\', '/'])),
-            None => PathBuf::from(value),
+        // ":\folder" means a folder next to retroarch.exe; on Linux "~/folder" is in the home folder
+        Some(match (value.strip_prefix(':'), value.strip_prefix("~/").zip(std::env::var_os("HOME"))) {
+            (Some(rest), _) => dir.join(rest.trim_start_matches(['\\', '/'])),
+            (None, Some((rest, home))) => PathBuf::from(home).join(rest),
+            (None, None) => PathBuf::from(value),
         })
     };
     setting("runtime_log_directory").unwrap_or_else(|| setting("playlist_directory").unwrap_or_else(|| dir.join("playlists")).join("logs"))
 }
 
 // ---------- Where each emulator keeps its data ----------
+/// Linux only (nothing elsewhere): an emulator's per-user folder of one kind ("config" for ~/.config, "data"
+/// for ~/.local/share, "cache" for ~/.cache), then the same folder inside its Flatpak (~/.var/app/<id>/...).
+pub fn linux_dirs(kind: &str, name: &str, flatpak: &str) -> [Option<PathBuf>; 2] {
+    let home = std::env::var_os("HOME").map(PathBuf::from).filter(|_| cfg!(target_os = "linux"));
+    let Some(home) = home else { return [None, None] };
+    let (var, default) = match kind {
+        "config" => ("XDG_CONFIG_HOME", ".config"),
+        "cache" => ("XDG_CACHE_HOME", ".cache"),
+        _ => ("XDG_DATA_HOME", ".local/share"),
+    };
+    let base = std::env::var_os(var).map(PathBuf::from).unwrap_or_else(|| home.join(default));
+    [Some(base.join(name)), (!flatpak.is_empty()).then(|| home.join(".var/app").join(flatpak).join(kind).join(name))]
+}
+/// Azahar, Lime3DS and Citra's user folders.
+pub fn azahar_dirs(exe_dir: Option<PathBuf>, app_data: &Path) -> Vec<PathBuf> {
+    let windows = ["Azahar", "Lime3DS", "Citra"].map(|n| Some(app_data.join(n)));
+    let linux = [("azahar-emu", "org.azahar_emu.Azahar"), ("lime3ds-emu", "io.github.lime3ds.Lime3DS"), ("citra-emu", "org.citra_emu.citra")].into_iter().flat_map(|(n, f)| linux_dirs("data", n, f));
+    existing_dirs([exe_dir.map(|d| d.join("user"))].into_iter().chain(windows).chain(linux))
+}
+/// Cemu's folders (settings.xml, and mlc01 by default). On Linux settings are in ~/.config, mlc01 in ~/.local/share.
+pub fn cemu_dirs(exe_dir: Option<PathBuf>, app_data: &Path) -> Vec<PathBuf> {
+    let linux = ["config", "data"].into_iter().flat_map(|kind| linux_dirs(kind, "Cemu", "info.cemu.Cemu"));
+    existing_dirs([exe_dir.clone(), exe_dir.map(|d| d.join("portable")), Some(app_data.join("Cemu"))].into_iter().chain(linux))
+}
+/// Dolphin's user folders (with Config and Wii inside). Linux splits them: ~/.local/share/dolphin-emu holds Wii,
+/// ~/.config/dolphin-emu holds what Windows keeps in Config.
+pub fn dolphin_dirs(exe_dir: Option<PathBuf>, app_data: &Path, documents: Option<&Path>) -> Vec<PathBuf> {
+    let home = std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".dolphin-emu")).filter(|_| cfg!(target_os = "linux"));
+    existing_dirs([exe_dir.map(|d| d.join("User")), Some(app_data.join("Dolphin Emulator")), documents.map(|d| d.join("Dolphin Emulator")), home].into_iter().chain(linux_dirs("data", "dolphin-emu", "org.DolphinEmu.dolphin-emu")))
+}
+
 // Portable folders next to the emulator first, then the usual per-user folders.
 pub fn existing_dirs(candidates: impl IntoIterator<Item = Option<PathBuf>>) -> Vec<PathBuf> {
     let mut seen = HashSet::new();
@@ -299,19 +331,18 @@ pub fn collect(app_data: &Path, documents: Option<&Path>, emulators: &Map<String
     };
     let mut sources: Vec<(&[&'static str], Records)> = Vec::new();
 
-    let azahar = [exe_dir("3DS").map(|d| d.join("user"))]
-        .into_iter()
-        .chain(["Azahar", "Lime3DS", "Citra"].map(|n| Some(app_data.join(n))));
-    for dir in existing_dirs(azahar) {
+    for dir in azahar_dirs(exe_dir("3DS"), app_data) {
         sources.push((&["3DS"], read_id_second_pairs(&dir.join("sysdata").join("play_time.bin"))));
     }
     let dolphin_exe = exe_dir("GameCube").or_else(|| exe_dir("Wii"));
-    let dolphin = [dolphin_exe.map(|d| d.join("User")), Some(app_data.join("Dolphin Emulator")), documents.map(|d| d.join("Dolphin Emulator"))];
-    for dir in existing_dirs(dolphin) {
+    for dir in dolphin_dirs(dolphin_exe, app_data, documents) {
         sources.push((&["GameCube", "Wii"], read_dolphin(&dir.join("Config").join("TimePlayed.ini"))));
     }
-    let cemu_dirs = existing_dirs([exe_dir("Wii U"), exe_dir("Wii U").map(|d| d.join("portable")), Some(app_data.join("Cemu"))]);
-    for mlc in existing_dirs(cemu_mlc_dirs(&cemu_dirs)) {
+    // Linux Dolphin keeps TimePlayed.ini straight in ~/.config/dolphin-emu
+    for dir in existing_dirs(linux_dirs("config", "dolphin-emu", "org.DolphinEmu.dolphin-emu")) {
+        sources.push((&["GameCube", "Wii"], read_dolphin(&dir.join("TimePlayed.ini"))));
+    }
+    for mlc in existing_dirs(cemu_mlc_dirs(&cemu_dirs(exe_dir("Wii U"), app_data))) {
         let file = ["usr", "save", "system", "pdm", "80000001", "PlayStats.dat"].iter().fold(mlc, |p, s| p.join(s));
         sources.push((&["Wii U"], read_cemu(&file)));
     }
@@ -332,6 +363,12 @@ pub fn collect(app_data: &Path, documents: Option<&Path>, emulators: &Map<String
             }
         }
         add_launch_times(&mut records, &dir.join("cache").join("launched.json"));
+        // On Linux the cache is in ~/.cache/<name>
+        if let Some(name) = dir.file_name().map(|n| n.to_string_lossy().into_owned()) {
+            for cache in linux_dirs("cache", &name, "").into_iter().flatten() {
+                add_launch_times(&mut records, &cache.join("launched.json"));
+            }
+        }
         sources.push((&["Switch", "Switch 2"], records));
     }
 
@@ -341,17 +378,20 @@ pub fn collect(app_data: &Path, documents: Option<&Path>, emulators: &Map<String
         Ok(folder) => d.join(folder.trim()),
         Err(_) => d,
     });
-    for dir in existing_dirs([portable, documents.map(|d| d.join("PCSX2"))]) {
+    // On Linux PCSX2, RPCS3 and RetroArch keep it all in ~/.config (or their Flatpak's)
+    for dir in existing_dirs([portable, documents.map(|d| d.join("PCSX2"))].into_iter().chain(linux_dirs("config", "PCSX2", "net.pcsx2.PCSX2"))) {
         sources.push((&["PS2"], read_pcsx2(&dir.join("inis").join("playtime.dat"))));
     }
-    if let Some(dir) = exe_dir("PS3") {
+    for dir in existing_dirs([exe_dir("PS3")].into_iter().chain(linux_dirs("config", "rpcs3", "net.rpcs3.RPCS3"))) {
         let mut records = read_rpcs3(&dir.join("GuiConfigs").join("persistent_settings.dat"));
         for list in [dir.join("config").join("games.yml"), dir.join("games.yml")] {
             add_rpcs3_paths(&mut records, &list);
         }
         sources.push((&["PS3"], records));
     }
-    for dir in existing_dirs([exe_dir("RetroArch"), Some(app_data.join("RetroArch"))]) {
+    let snap = std::env::var_os("HOME").map(|h| PathBuf::from(h).join("snap/retroarch/current/.config/retroarch")).filter(|_| cfg!(target_os = "linux"));
+    let retroarch = [exe_dir("RetroArch"), Some(app_data.join("RetroArch")), snap].into_iter().chain(linux_dirs("config", "retroarch", "org.libretro.RetroArch"));
+    for dir in existing_dirs(retroarch) {
         sources.push((&["RetroArch"], read_retroarch(&retroarch_log_dir(&dir))));
     }
 

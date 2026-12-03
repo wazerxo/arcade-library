@@ -145,7 +145,8 @@ fn switch_data(exe: &Path, app_data: &Path) -> Option<SwitchData> {
     let beside = exe.parent()?;
     let mut data = SwitchData::default();
     if name.contains("ryujinx") {
-        let dir = [beside.join("portable"), app_data.join("Ryujinx")].into_iter().find(|d| d.is_dir())?;
+        let linux = crate::playtime::linux_dirs("config", "Ryujinx", "io.github.ryubing.Ryujinx");
+        let dir = [Some(beside.join("portable")), Some(app_data.join("Ryujinx"))].into_iter().chain(linux).flatten().find(|d| d.is_dir())?;
         let mut files = HashSet::new();
         for game in entries(&dir.join("games")) {
             let read = |file: &str| fs::read_to_string(game.join(file)).ok().and_then(|t| serde_json::from_str::<Value>(&t).ok());
@@ -630,12 +631,11 @@ pub fn find(game: &Game, root: &str, emulators: &Map<String, Value>, app_data: &
             }
         }
         "Wii U" => {
-            let dirs = playtime::existing_dirs([exe_dir("Wii U"), exe_dir("Wii U").map(|d| d.join("portable")), Some(app_data.join("Cemu"))]);
+            let dirs = playtime::cemu_dirs(exe_dir("Wii U"), app_data);
             wiiu(game, root, &playtime::existing_dirs(playtime::cemu_mlc_dirs(&dirs)), &mut found);
         }
         "3DS" => {
-            let dirs = [exe_dir("3DS").map(|d| d.join("user"))].into_iter().chain(["Azahar", "Lime3DS", "Citra"].map(|n| Some(app_data.join(n))));
-            n3ds(game, &playtime::existing_dirs(dirs), &mut found);
+            n3ds(game, &playtime::azahar_dirs(exe_dir("3DS"), app_data), &mut found);
         }
         "PS3" => ps3(game, exe_dir("PS3").as_deref(), &mut found),
         "Xbox 360" => {
@@ -651,8 +651,7 @@ pub fn find(game: &Game, root: &str, emulators: &Map<String, Value>, app_data: &
             has_dlc = platform == "Wii";
             if has_dlc {
                 let exe = exe_dir("Wii").or_else(|| exe_dir("GameCube"));
-                let dirs = [exe.map(|d| d.join("User")), Some(app_data.join("Dolphin Emulator")), documents.map(|d| d.join("Dolphin Emulator"))];
-                wii_dlc(game, &playtime::existing_dirs(dirs), &mut found);
+                wii_dlc(game, &playtime::dolphin_dirs(exe, app_data, documents), &mut found);
             }
         }
     }

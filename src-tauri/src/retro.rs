@@ -3,7 +3,7 @@
 //! ROM-set layouts work without setting anything up. The core is the first of the system's cores that is
 //! installed in RetroArch's "cores" folder, unless Settings names one ("RetroArch core · <console>").
 use regex::Regex;
-use std::{collections::HashMap, fs, path::Path, sync::LazyLock};
+use std::{collections::HashMap, fs, path::{Path, PathBuf}, sync::LazyLock};
 
 pub struct System {
     /// The console's name in Arcade
@@ -224,17 +224,44 @@ pub fn copy_score(file_name: &str) -> i32 {
     score - (n.len() as i32 / 40) // fewer tags is a little better
 }
 
+/// Where RetroArch keeps its cores and databases: next to retroarch.exe on Windows. On Linux they're in the
+/// user's config folder (the AppImage, Flatpak and Snap each have their own), or the system's libretro folders.
+fn retroarch_dirs(retroarch: &str, sub: &str) -> Vec<PathBuf> {
+    let mut dirs: Vec<PathBuf> = Path::new(retroarch).parent().map(|d| d.join(sub)).into_iter().collect();
+    if cfg!(target_os = "linux") {
+        if let Some(home) = std::env::var_os("HOME").map(PathBuf::from) {
+            let config = std::env::var_os("XDG_CONFIG_HOME").map(PathBuf::from).unwrap_or_else(|| home.join(".config"));
+            for d in [config.join("retroarch"), home.join(".var/app/org.libretro.RetroArch/config/retroarch"), home.join("snap/retroarch/current/.config/retroarch")] {
+                dirs.push(d.join(sub));
+            }
+        }
+        if sub == "cores" {
+            dirs.extend(["/usr/lib/libretro", "/usr/lib/x86_64-linux-gnu/libretro", "/usr/lib64/libretro"].map(PathBuf::from));
+        } else {
+            dirs.push(Path::new("/usr/share/libretro").join(sub));
+        }
+    }
+    dirs
+}
+
+/// The folder of RetroArch's game databases (database/rdb).
+pub fn rdb_dir(retroarch: &str) -> Option<PathBuf> {
+    let all = retroarch_dirs(retroarch, "database/rdb");
+    all.iter().find(|d| d.is_dir()).or(all.first()).cloned()
+}
+
 /// RetroArch's folder of cores, next to retroarch.exe.
 pub fn core_path(retroarch: &str, platform: &str, chosen: &str) -> Result<String, String> {
     if !chosen.is_empty() {
         return if Path::new(chosen).is_file() { Ok(chosen.to_string()) } else { Err(format!("The RetroArch core set for {platform} in Settings could not be found:\n{chosen}")) };
     }
     let system = by_platform(platform).ok_or_else(|| format!("{platform} has no RetroArch core."))?;
-    let cores = Path::new(retroarch).parent().map(|d| d.join("cores")).unwrap_or_default();
+    let dirs = retroarch_dirs(retroarch, "cores");
+    // cores\mesen_libretro.dll on Windows, cores/mesen_libretro.so on Linux
     system
         .cores
         .iter()
-        .map(|c| cores.join(format!("{c}_libretro.dll")))
+        .flat_map(|c| dirs.iter().map(move |d| d.join(format!("{c}_libretro.{}", std::env::consts::DLL_EXTENSION))))
         .find(|p| p.is_file())
         .map(|p| p.to_string_lossy().into_owned())
         .ok_or_else(|| {

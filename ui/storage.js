@@ -164,7 +164,7 @@
     el('stc-eyebrow').textContent = files ? 'DELETE FILES' : 'REMOVE FROM LIBRARY';
     el('stc-title').textContent = n === 1 ? picked[0].title : `${n.toLocaleString()} games`;
     el('stc-text').textContent = files
-      ? `Their files (${bytes(size)}) go to the Recycle Bin, and they leave your library with their playtime.`
+      ? `Their files (${bytes(size)}) go to the ${TRASH_NAME}, and they leave your library with their playtime.`
       : 'They leave your library with their playtime. Their files stay, and scans skip them until you bring them back in Settings.';
     el('stc-go').textContent = files ? 'DELETE FILES' : 'REMOVE';
     confirmDlg.showModal();

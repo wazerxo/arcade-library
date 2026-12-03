@@ -26,8 +26,16 @@ aes-gcm = "0.10"
 serde = { version = "1", features = ["derive"] }
 zip = { version = "2", default-features = false, features = ["deflate"] }
 quick-xml = "0.37"
+
+[target.'cfg(windows)'.dependencies]
 hidapi = { version = "2.6", default-features = false, features = ["windows-native"] }
 windows-sys = { version = "0.59", features = ["Win32_Foundation", "Win32_Security_Cryptography", "Win32_Storage_FileSystem", "Win32_System_LibraryLoader", "Win32_UI_Shell"] }
+
+# Linux: controllers through evdev, disk space through statvfs, deleting to the Trash
+[target.'cfg(target_os = "linux")'.dependencies]
+gilrs = "0.11"
+libc = "0.2"
+trash = "5"
 
 [profile.release]
 codegen-units = 1

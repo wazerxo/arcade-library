@@ -273,12 +273,11 @@ async fn save_settings(st: St<'_>, settings: Value) -> Res<Value> {
 async fn browse_executable(window: tauri::WebviewWindow) -> Res<String> {
     use tauri_plugin_dialog::DialogExt;
     let (tx, rx) = tokio::sync::oneshot::channel();
-    window
-        .dialog()
-        .file()
-        .set_parent(&window)
-        .set_title("Choose emulator executable")
-        .add_filter("Windows applications", &["exe"])
+    let dialog = window.dialog().file().set_parent(&window).set_title("Choose emulator executable");
+    // Linux programs (AppImages, binaries) have no one extension to filter on.
+    #[cfg(windows)]
+    let dialog = dialog.add_filter("Windows applications", &["exe"]);
+    dialog
         .pick_file(move |picked| {
             let _ = tx.send(picked);
         });
@@ -385,15 +384,25 @@ async fn show_in_folder(st: St<'_>, title: String) -> Res<bool> {
 /// Sends a game's files to the Recycle Bin and takes it out of the library.
 #[tauri::command]
 async fn delete_game(window: tauri::WebviewWindow, st: St<'_>, title: String, delete_files: bool) -> Res<usize> {
-    let hwnd = window.hwnd().map(|h| h.0 as isize).unwrap_or(0);
+    let hwnd = window_handle(&window);
     blocking(&st, move |st| library::delete_game(st, &title, delete_files, hwnd)).await?
 }
 
 /// Takes several games out of the library at once (the Storage page), with or without their files.
 #[tauri::command]
 async fn delete_games(window: tauri::WebviewWindow, st: St<'_>, titles: Vec<String>, delete_files: bool) -> Res<usize> {
-    let hwnd = window.hwnd().map(|h| h.0 as isize).unwrap_or(0);
+    let hwnd = window_handle(&window);
     blocking(&st, move |st| library::delete_games(st, &titles, delete_files, hwnd)).await?
+}
+
+/// The window's Windows handle, so the Recycle Bin's own questions sit on top of it (0 elsewhere).
+#[cfg(windows)]
+fn window_handle(window: &tauri::WebviewWindow) -> isize {
+    window.hwnd().map(|h| h.0 as isize).unwrap_or(0)
+}
+#[cfg(not(windows))]
+fn window_handle(_: &tauri::WebviewWindow) -> isize {
+    0
 }
 
 /// Every game's size on disk, and the space on the ROM folder's drive.
@@ -677,7 +686,12 @@ async fn update_check(app: AppHandle, st: St<'_>) -> Res<Value> {
         let url = url::Url::parse(&url).map_err(|e| e.to_string())?;
         builder = builder.endpoints(vec![url]).map_err(|e| e.to_string())?;
     }
-    let found = builder.build().map_err(|e| e.to_string())?.check().await.map_err(|e| format!("Couldn't check for updates ({e})."))?;
+    let found = match builder.build().map_err(|e| e.to_string())?.check().await {
+        Ok(found) => found,
+        // A new release lists its Linux AppImage some minutes after the Windows installer, once GitHub has built it.
+        Err(tauri_plugin_updater::Error::TargetNotFound(_)) => None,
+        Err(e) => return Err(format!("Couldn't check for updates ({e}).")),
+    };
     let info = found.as_ref().map(|u| json!({ "version": u.version, "current": u.current_version, "notes": u.body, "date": u.date.map(|d| d.to_string()) }));
     *st.update.lock().await = found;
     Ok(info.unwrap_or(Value::Null))
@@ -721,6 +735,7 @@ fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     let app_data = paths.data_dir()?;
     let db_file = data_dir.join("library.json");
     let media_dir = data_dir.join("media");
+    secrets::init(&data_dir);
     if let Some(note) = migrate::from_electron(&app_data, &db_file, &media_dir) {
         eprintln!("[migrate] {note}");
     }

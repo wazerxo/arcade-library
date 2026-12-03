@@ -1,4 +1,8 @@
 // Gives the page its window.arcade API, backed by the Rust side's commands, then starts app.js.
+// Linux has a Trash instead of a Recycle Bin, and its programs have no .exe.
+window.ARCADE_LINUX = /Linux/.test(navigator.userAgent);
+window.TRASH_NAME = window.ARCADE_LINUX ? 'Trash' : 'Recycle Bin';
+document.querySelectorAll('[data-trash]').forEach((e) => { e.textContent = window.TRASH_NAME; });
 (async () => {
   const tauri = window.__TAURI__;
   if (tauri && !window.arcade) {
