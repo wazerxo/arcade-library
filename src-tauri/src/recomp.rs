@@ -21,8 +21,12 @@ pub struct Recomp {
     /// The launcher's ID for it (its folder name when the launcher doesn't list it)
     pub id: String,
     pub dir: PathBuf,
+    /// The recomp's own name ("MKW Recomp"), for choosing it when the game is played
+    pub name: String,
     /// The original game's name, from the launcher's catalog
     pub game: Option<String>,
+    /// The console the original game is for, as Arcade names it ("Switch 2")
+    pub origin: Option<String>,
     /// The recomp's own name, without "Recomp" ("MKW Recomp" -> "MKW")
     pub label: String,
     /// The dump it was built from, whose name names the game ("Mario Kart World + Update 1.8.0.nup")
@@ -58,13 +62,55 @@ fn installed(app_data: &Path) -> (Option<PathBuf>, serde_json::Map<String, Value
     (file, list)
 }
 
-/// The original game's name and IGDB id for each recomp in the launcher's catalog, by ID and by repository.
-fn catalog(launcher_dir: &Path) -> HashMap<String, (Option<String>, Option<i64>)> {
-    let mut out = HashMap::new();
+/// What the catalog says about a recomp's original game.
+#[derive(Clone, Default)]
+struct Original {
+    name: Option<String>,
+    igdb: Option<i64>,
+    origin: Option<String>,
+}
+
+/// Recomps the launcher's catalog doesn't describe, by ID: the game, its IGDB id and its console.
+const KNOWN: [(&str, &str, i64, &str); 1] = [("longshot", "The Legend of Zelda: Ocarina of Time", 405460, "Switch 2")];
+
+/// Arcade's name for a console in the catalog ("switch2" -> "Switch 2").
+fn console(origin: &str) -> Option<String> {
+    let name = match origin.to_lowercase().replace([' ', '-', '_'], "").as_str() {
+        "switch2" => "Switch 2",
+        "switch" => "Switch",
+        "wiiu" => "Wii U",
+        "wii" => "Wii",
+        "gamecube" | "gc" | "ngc" => "GameCube",
+        "3ds" => "3DS",
+        "ds" | "nds" => "DS",
+        "ps1" | "psx" | "playstation" => "PS1",
+        "ps2" => "PS2",
+        "ps3" => "PS3",
+        "xbox" => "Xbox",
+        "xbox360" | "x360" => "Xbox 360",
+        "n64" => "N64",
+        "snes" => "SNES",
+        "nes" => "NES",
+        "gba" => "Game Boy Advance",
+        "genesis" | "megadrive" => "Genesis",
+        _ => return None,
+    };
+    Some(name.to_string())
+}
+
+/// The original game of each recomp in the launcher's catalog, by ID and by repository.
+fn catalog(launcher_dir: &Path) -> HashMap<String, Original> {
+    let mut out: HashMap<String, Original> = KNOWN
+        .iter()
+        .map(|(id, name, igdb, origin)| (id.to_string(), Original { name: Some(name.to_string()), igdb: Some(*igdb), origin: Some(origin.to_string()) }))
+        .collect();
     let Some(catalog) = read_json(&launcher_dir.join("cache").join("pc-catalog.json")) else { return out };
     for app in catalog["apps"].as_array().into_iter().flatten() {
-        let name = app["game"].as_str().or_else(|| app["about"]["name"].as_str()).filter(|n| !n.is_empty()).map(String::from);
-        let entry = (name, app["about"]["igdb"].as_i64());
+        let entry = Original {
+            name: app["game"].as_str().or_else(|| app["about"]["name"].as_str()).filter(|n| !n.is_empty()).map(String::from),
+            igdb: app["about"]["igdb"].as_i64(),
+            origin: app["origin"].as_str().and_then(console),
+        };
         for key in [app["id"].as_str(), app["repo"].as_str()].into_iter().flatten() {
             out.insert(key.to_lowercase(), entry.clone());
         }
@@ -97,15 +143,17 @@ pub fn find(root: &Path, app_data: &Path) -> Vec<Recomp> {
         let Some(dir) = r["path"].as_str().map(PathBuf::from).filter(|d| d.is_dir()) else { continue };
         let manifest = read_json(&dir.join(MANIFEST)).unwrap_or_default();
         let repo = r["repo"].as_str().unwrap_or("").to_lowercase();
-        let (game, igdb) = known.get(&id.to_lowercase()).or_else(|| known.get(&repo)).cloned().unwrap_or_default();
-        let name = manifest["name"].as_str().or(r["name"].as_str()).unwrap_or(id);
+        let original = known.get(&id.to_lowercase()).or_else(|| known.get(&repo)).cloned().unwrap_or_default();
+        let name = r["name"].as_str().or(manifest["name"].as_str()).unwrap_or(id);
         let program = r["exe"].as_str().filter(|e| !e.is_empty()).map(|e| dir.join(e)); // join keeps an absolute path as it is
         out.push(Recomp {
             id: id.clone(),
-            game,
+            name: name.to_string(),
+            game: original.name,
+            origin: original.origin,
             label: label(name),
             source: r["setup_inputs"]["game"].as_str().map(PathBuf::from),
-            igdb,
+            igdb: original.igdb,
             version: r["version"].as_str().unwrap_or("").to_string(),
             program,
             dir,
@@ -125,9 +173,35 @@ pub fn find(root: &Path, app_data: &Path) -> Vec<Recomp> {
         let folder = dir.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
         let repo_name = manifest["repo"].as_str().and_then(|r| r.rsplit('/').next()).map(String::from);
         let name = manifest["name"].as_str().map(String::from).or(repo_name).unwrap_or_else(|| folder.clone());
-        out.push(Recomp { id: folder, game: None, label: label(&name), source: None, igdb: None, version: String::new(), program: None, dir });
+        let original = known.get(&folder.to_lowercase()).cloned().unwrap_or_default();
+        out.push(Recomp {
+            label: label(&name),
+            name: if name.contains(char::is_whitespace) { name } else { label(&name) },
+            game: original.name,
+            origin: original.origin,
+            igdb: original.igdb,
+            id: folder,
+            source: None,
+            version: String::new(),
+            program: None,
+            dir,
+        });
     }
     out
+}
+
+impl Recomp {
+    /// What a game keeps about each of its recomps, to offer it and start it.
+    pub fn to_value(&self) -> Value {
+        let mut v = serde_json::json!({ "id": self.id, "name": self.name, "dir": self.dir.to_string_lossy() });
+        if !self.version.is_empty() {
+            v["version"] = self.version.clone().into();
+        }
+        if let Some(p) = &self.program {
+            v["program"] = p.to_string_lossy().into_owned().into();
+        }
+        v
+    }
 }
 
 /// The playtime the launcher recorded for each recomp, by ID: (seconds, last played as Unix seconds).

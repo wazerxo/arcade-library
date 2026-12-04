@@ -224,35 +224,66 @@ fn find_games(db: &Db, app_data: &Path) -> Vec<Game> {
         });
     }
     found.extend(scan_retro(&root, &db.emulator("RetroArch")));
-    found.extend(scan_recomps(&root, app_data));
     // Skip games removed from the library with their files kept.
     let removed: HashSet<String> = removed_paths(db).into_iter().collect();
+    found.retain(|g| g.path().is_none_or(|p| !removed.contains(&path_key(p))));
+    attach_recomps(&mut found, recomp::find(&root, app_data), db);
     found.retain(|g| g.path().is_none_or(|p| !removed.contains(&path_key(p))));
     found
 }
 
-/// Recomps (see recomp.rs), each one game whose file is its folder. Titled after the original game (from Recomp
-/// Launcher's catalog, else the dump it was built from), so its info and art are the game's.
-fn scan_recomps(root: &Path, app_data: &Path) -> Vec<Game> {
-    recomp::find(root, app_data)
-        .into_iter()
-        .map(|r| {
-            let from_dump = r.source.as_deref().map(|s| if s.is_dir() || s.extension().is_none() { clean_dir(s) } else { clean_title(s) });
-            let title = [r.game, from_dump, Some(r.label)].into_iter().flatten().find(|t| !t.is_empty()).unwrap_or_else(|| r.id.clone());
-            let mut g = new_game(title, recomp::PLATFORM, &r.dir);
-            g.set("recompId", r.id);
-            if !r.version.is_empty() {
-                g.set("recompVersion", r.version);
+/// Recomps (see recomp.rs). One whose game is in the library joins that game, so it's one game played with an
+/// emulator or the recomp. The others are games of their own on the Recomp console, whose file is their folder,
+/// titled after the original game (from Recomp Launcher's catalog, else the dump they were built from).
+fn attach_recomps(found: &mut Vec<Game>, recomps: Vec<recomp::Recomp>, db: &Db) {
+    // IGDB ids of the games already in the library, by file
+    let igdb_of: HashMap<String, i64> = db.games.iter().filter_map(|g| Some((path_key(g.path()?), g.get("info")?.get("igdbId").and_then(crate::db::as_int)?))).collect();
+    for r in recomps {
+        let from_dump = r.source.as_deref().map(|s| if s.is_dir() || s.extension().is_none() { clean_dir(s) } else { clean_title(s) });
+        let title = [r.game.clone(), from_dump, Some(r.label.clone())].into_iter().flatten().find(|t| !t.is_empty()).unwrap_or_else(|| r.id.clone());
+        match recomp_game(found, &r, &title, &igdb_of) {
+            Some(i) => {
+                let mut list = found[i].get("recomps").and_then(Value::as_array).cloned().unwrap_or_default();
+                list.push(r.to_value());
+                found[i].set("recomps", Value::Array(list));
             }
-            if let Some(program) = r.program {
-                g.set("recompProgram", program.to_string_lossy().into_owned());
+            None => {
+                let mut g = new_game(title, recomp::PLATFORM, &r.dir);
+                g.set("recomps", json!([r.to_value()]));
+                if let Some(id) = r.igdb {
+                    g.set("recompIgdb", id);
+                }
+                found.push(g);
             }
-            if let Some(id) = r.igdb {
-                g.set("recompIgdb", id);
-            }
-            g
-        })
-        .collect()
+        }
+    }
+}
+
+/// The console game a recomp is for: the dump it was built from, else the same IGDB game, else the same name.
+/// When several games fit, the one on the recomp's own console wins, then one Arcade plays without RetroArch.
+fn recomp_game(found: &[Game], r: &recomp::Recomp, title: &str, igdb_of: &HashMap<String, i64>) -> Option<usize> {
+    let key = |g: &Game| g.path().map(path_key).unwrap_or_default();
+    let named = |t: &str| crate::text::norm(&crate::text::search_title(t));
+    let consoles: Vec<usize> = (0..found.len()).filter(|&i| found[i].platform() != recomp::PLATFORM).collect();
+    let source = r.source.as_deref().map(|s| path_key(&s.to_string_lossy()));
+    let tiers: [Box<dyn Fn(&Game) -> bool>; 3] = [
+        Box::new(|g| source.as_ref().is_some_and(|s| *s == key(g))),
+        Box::new(|g| r.igdb.is_some() && igdb_of.get(&key(g)) == r.igdb.as_ref()),
+        Box::new(|g| named(g.title()) == named(title)),
+    ];
+    for fits in tiers {
+        let hits: Vec<usize> = consoles.iter().copied().filter(|&i| fits(&found[i])).collect();
+        let best = hits
+            .iter()
+            .copied()
+            .find(|&i| r.origin.as_deref() == Some(found[i].platform()))
+            .or_else(|| hits.iter().copied().find(|&i| retro::by_platform(found[i].platform()).is_none()))
+            .or(hits.first().copied());
+        if best.is_some() {
+            return best;
+        }
+    }
+    None
 }
 
 /// The RetroArch consoles: every folder in the ROM folder named after one (see retro.rs), one copy of each game.
@@ -392,8 +423,9 @@ pub fn scan_roms(st: &AppState, db: &mut Db, accept: Accept) -> Scan {
                 for key in ["title", "platform", "path"] {
                     m.set(key, g[key].clone());
                 }
-                // A recomp's details follow the launcher (a new version, a program that moved)
-                for key in ["recompId", "recompVersion", "recompProgram", "recompIgdb"] {
+                // Its recomps follow the launcher (one installed or removed, a new version, a program that moved).
+                // recompId, recompVersion and recompProgram were Arcade 2.2.8's way of keeping one recomp.
+                for key in ["recomps", "recompIgdb", "recompId", "recompVersion", "recompProgram"] {
                     match g.get(key) {
                         Some(v) => m.set(key, v.clone()),
                         None => {
@@ -414,8 +446,10 @@ pub fn scan_roms(st: &AppState, db: &mut Db, accept: Accept) -> Scan {
             None => {}
         }
     }
-    // Keep games added by hand which are not in the scanned ROM folders, unless their file was deleted.
-    let found_keys: HashSet<String> = found.iter().map(key_of).collect();
+    // Keep games added by hand which are not in the scanned ROM folders, unless their file was deleted, or it's
+    // a recomp's folder now part of its console game.
+    let mut found_keys: HashSet<String> = found.iter().map(key_of).collect();
+    found_keys.extend(found.iter().flat_map(recomp_dirs).map(|d| path_key(&d)));
     for old in &db.games {
         if old.path().is_none_or(|p| !found_keys.contains(&path_key(p)) && !file_deleted(Path::new(p))) {
             result.push(old.clone());
@@ -426,6 +460,14 @@ pub fn scan_roms(st: &AppState, db: &mut Db, accept: Accept) -> Scan {
     import_playtime(st, db);
     st.write(db);
     Scan { games: db.games.clone(), pending }
+}
+
+/// A game's recomps, as they're kept on it.
+fn recomps_of(g: &Game) -> Vec<&Value> {
+    g.get("recomps").and_then(Value::as_array).map(|a| a.iter().collect()).unwrap_or_default()
+}
+fn recomp_dirs(g: &Game) -> Vec<String> {
+    recomps_of(g).iter().filter_map(|r| r["dir"].as_str().map(String::from)).collect()
 }
 
 /// RetroArch games and recomps, which get their console added to a title another game already has.
@@ -500,7 +542,7 @@ fn emulator_paths(db: &Db, game: &Game) -> Vec<String> {
     // A recomp runs through Recomp Launcher, or as its own program
     if game.platform() == recomp::PLATFORM {
         let launcher = recomp::launcher(&db.emulator("Recomp Launcher")).map(|p| p.to_string_lossy().into_owned());
-        return launcher.or_else(|| Some(game.str("recompProgram").to_string())).into_iter().filter(|p| !p.is_empty()).collect();
+        return launcher.or_else(|| recomps_of(game).first().and_then(|r| r["program"].as_str()).map(String::from)).into_iter().filter(|p| !p.is_empty()).collect();
     }
     let keys: Vec<&str> = match game.platform() {
         "Switch 2" => vec!["Switch 2 · Fritchii", "Switch 2 · Lichii"],
@@ -606,7 +648,7 @@ fn follow_launcher_playtime(app: AppHandle, st: Arc<AppState>) {
             let mut db = st.db();
             if import_playtime(&st, &mut db) {
                 st.write(&db);
-                for g in db.games.iter().filter(|g| g.platform() == recomp::PLATFORM) {
+                for g in db.games.iter().filter(|g| g.contains_key("recompSeconds")) {
                     let _ = app.emit("arcade:playtime", playtime_update(g, &db.recent));
                 }
             }
@@ -619,7 +661,7 @@ fn follow_launcher_playtime(app: AppHandle, st: Arc<AppState>) {
 fn playtime_update(g: &Game, recent: &[String]) -> Value {
     json!({
         "title": g.title(), "hours": g.get("hours"), "seconds": g.get("playSeconds"),
-        "emulatorSeconds": g.num("emulatorSeconds"), "lastPlayed": g.get("lastPlayed"),
+        "emulatorSeconds": g.num("emulatorSeconds"), "recompSeconds": g.num("recompSeconds"), "lastPlayed": g.get("lastPlayed"),
         "sessions": g.get("sessions"), "recent": recent,
     })
 }
@@ -628,14 +670,19 @@ fn playtime_update(g: &Game, recent: &[String]) -> Value {
 pub fn launch(app: &AppHandle, st: &Arc<AppState>, title: &str, choice: Option<&str>) -> Result<Value, String> {
     let mut db = st.db();
     let game = db.game(title).ok_or("Game not found in library.")?;
-    let path = match game.path() {
-        Some(p) if Path::new(p).exists() => p.to_string(),
-        other => return Err(format!("Game file could not be found:\n{}", other.unwrap_or("No game path saved"))),
-    };
     let platform = game.platform().to_string();
+    // A recomp: the one chosen ("recomp:<id>"), or a Recomp game's own (kept as recompId by Arcade 2.2.8)
+    let wanted = choice.and_then(|c| c.strip_prefix("recomp:"));
+    let picked = recomps_of(game).into_iter().find(|r| wanted.is_none_or(|w| r["id"] == w)).filter(|_| wanted.is_some() || platform == recomp::PLATFORM);
+    let picked = picked.map(|r| (r["id"].as_str().unwrap_or("").to_string(), r["dir"].as_str().unwrap_or("").to_string(), r["program"].as_str().unwrap_or("").to_string()));
+    let picked = picked.or_else(|| (platform == recomp::PLATFORM).then(|| (game.str("recompId").to_string(), game.path().unwrap_or("").to_string(), game.str("recompProgram").to_string())));
+    let file = picked.as_ref().map(|(_, dir, _)| Some(dir.as_str())).unwrap_or(game.path());
+    let path = match file {
+        Some(p) if !p.is_empty() && Path::new(p).exists() => p.to_string(),
+        other => return Err(format!("Game file could not be found:\n{}", other.filter(|p| !p.is_empty()).unwrap_or("No game path saved"))),
+    };
     let mut env: Vec<(String, String)> = Vec::new();
-    let (executable, args, key) = if platform == recomp::PLATFORM {
-        let (id, program) = (game.str("recompId").to_string(), game.str("recompProgram").to_string());
+    let (executable, args, key) = if let Some((id, _, program)) = picked {
         // Through Recomp Launcher, as its own shortcuts do: it sets the recomp up, keeps it updated and times it.
         // Arcade then follows the playtime it records instead of timing the session itself.
         if let Some(launcher) = recomp::launcher(&db.emulator("Recomp Launcher")).filter(|_| recomp::launcher_has(&st.app_data, &id)) {
@@ -962,5 +1009,49 @@ mod tests {
         assert!(delete_targets(&wiiu, &root.join("ps2")).is_err());
         assert!(delete_targets(&wiiu, Path::new("")).is_err());
         let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn recomps_join_their_game() {
+        let game = |title: &str, platform: &str, path: &str| new_game(title.into(), platform, Path::new(path));
+        let recomp = |id: &str, game: Option<&str>, igdb: Option<i64>, origin: Option<&str>, source: Option<&str>| recomp::Recomp {
+            id: id.into(),
+            dir: PathBuf::from(format!("/roms/{id}")),
+            name: format!("{id} Recomp"),
+            game: game.map(String::from),
+            origin: origin.map(String::from),
+            label: id.into(),
+            source: source.map(PathBuf::from),
+            igdb,
+            version: String::new(),
+            program: None,
+        };
+        let mut found = vec![
+            game("Legend of Zelda, The - Ocarina of Time", "N64", "/roms/n64/oot.z64"),
+            game("The Legend of Zelda Ocarina of Time", "Switch 2", "/roms/switch 2/oot.nup"),
+            game("Mario Kart World", "Switch 2", "/roms/switch 2/Mario Kart World + Update 1.8.0.nup"),
+            game("The Legend of Zelda Breath of the Wild", "Switch", "/roms/switch/botw.nsp"),
+        ];
+        // Both Ocarinas carry the remake's IGDB id; the recomp's own console decides
+        let mut db = Db::default();
+        for (path, id) in [("/roms/n64/oot.z64", 405460), ("/roms/switch 2/oot.nup", 405460)] {
+            let mut g = game("x", "N64", path);
+            g.set("info", json!({ "igdbId": id }));
+            db.games.push(g);
+        }
+        let recomps = vec![
+            recomp("longshot", Some("The Legend of Zelda: Ocarina of Time"), Some(405460), Some("Switch 2"), None),
+            recomp("mkw", Some("MKW"), None, None, Some("/roms/switch 2/Mario Kart World + Update 1.8.0.nup")),
+            recomp("savagewind", Some("The Legend of Zelda: Breath of the Wild"), Some(1), None, None),
+            recomp("alone", Some("Some PC Port"), None, None, None),
+        ];
+        attach_recomps(&mut found, recomps, &db);
+        let ids = |g: &Game| recomps_of(g).iter().filter_map(|r| r["id"].as_str().map(String::from)).collect::<Vec<_>>();
+        assert!(ids(&found[0]).is_empty());
+        assert_eq!(ids(&found[1]), ["longshot"]); // by IGDB id, on its console
+        assert_eq!(ids(&found[2]), ["mkw"]); // by the dump it was built from
+        assert_eq!(ids(&found[3]), ["savagewind"]); // by name
+        assert_eq!((found[4].title(), found[4].platform()), ("Some PC Port", recomp::PLATFORM)); // its own game
+        assert_eq!(ids(&found[4]), ["alone"]);
     }
 }

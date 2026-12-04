@@ -29,14 +29,14 @@
   const recentGames = () => recent.map(t => byTitle().get(t)).filter(Boolean);
   // The shelves the panel lists: Recently played (when there is something in it), then each console
   function allConsoles() {
-    const have = new Set(games.map(g => g.platform));
+    const have = new Set(games.flatMap(gameConsoles));
     return [...(recentGames().length ? [RECENT] : []), ...platforms.filter(p => have.has(p)), ...[...have].filter(p => !platforms.includes(p))];
   }
   function collect() {
     const out = [], byPlatform = {};
     const rec = recent.map(t => byTitle().get(t)).filter(g => g && !hiddenShelves.has(g.platform));
     if (rec.length && !hiddenShelves.has(RECENT)) out.push({ label: RECENT, games: rec });
-    for (const g of games) (byPlatform[g.platform] ||= []).push(g);
+    for (const g of games) for (const p of gameConsoles(g)) (byPlatform[p] ||= []).push(g);
     const order = [...platforms, ...Object.keys(byPlatform).filter(p => !platforms.includes(p))];
     for (const p of order) if (byPlatform[p]?.length && !hiddenShelves.has(p)) out.push({ label: p, games: byPlatform[p].sort(bySideName) });
     return out;

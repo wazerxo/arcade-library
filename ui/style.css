@@ -282,7 +282,8 @@ dialog::backdrop { background: #050708c9; backdrop-filter: blur(4px); }
 .primary.danger:hover { background: #dd5656; }
 #removed-note .quiet { padding: 0 4px; color: var(--accent); }
 .switch-hint { margin: 0 0 17px; color: var(--muted); font-size: 12px; }
-.emulator-options { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.emulator-options { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; }
+.emulator-options .is-recomp b { color: #f97316; }
 .emulator-options button { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; padding: 17px; text-align: left; background: var(--panel2); border: 1px solid var(--line2); border-radius: 3px; }
 .emulator-options button:hover { border-color: var(--muted); background: var(--hover); }
 .emulator-options b { font-size: 11px; letter-spacing: 1px; color: var(--text); }

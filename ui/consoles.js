@@ -10,7 +10,7 @@ function consoleFilter(host,storageKey,{override=()=>null,onChange}){
   host.innerHTML='<button type="button" class="fancy-button" aria-haspopup="true" aria-expanded="false"></button><div class="fancy-menu cf-menu hidden"></div>';
   const button=host.firstElementChild,menu=host.lastElementChild;
 
-  const available=()=>{const have=new Set(games.map(g=>g.platform));return platforms.filter(p=>have.has(p))};
+  const available=()=>{const have=new Set(games.flatMap(gameConsoles));return platforms.filter(p=>have.has(p))};
   const shows=p=>{const one=override();return one?p===one:!hidden.has(p)};
 
   function refresh(){

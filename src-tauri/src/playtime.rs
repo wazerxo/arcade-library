@@ -427,15 +427,16 @@ fn find_record(records: &Records, game: &Game) -> Option<Rec> {
     let key = match game.platform() {
         "PS3" => path_record_key(path),
         "RetroArch" => format!("file:{}", Path::new(path).file_stem()?.to_string_lossy().to_lowercase()),
-        crate::recomp::PLATFORM => format!("recomp:{}", game.str("recompId")),
         _ => return None,
     };
     records.get(&key).cloned()
 }
 
-/// Writes emulatorSeconds (and a newer lastPlayed) onto each game. Returns true if anything changed.
+/// Writes emulatorSeconds, recompSeconds (what Recomp Launcher timed, added on top: Arcade never times those
+/// sessions) and a newer lastPlayed onto each game. Returns true if anything changed.
 pub fn apply(games: &mut [Game], app_data: &Path, documents: Option<&Path>, emulators: &Map<String, Value>) -> bool {
     let by_platform = collect(app_data, documents, emulators);
+    let launcher = by_platform.get(crate::recomp::PLATFORM);
     let mut changed = false;
     for game in games.iter_mut() {
         let record = by_platform.get(game.platform()).and_then(|records| find_record(records, game));
@@ -444,7 +445,22 @@ pub fn apply(games: &mut [Game], app_data: &Path, documents: Option<&Path>, emul
             game.set("emulatorSeconds", seconds as u64);
             changed = true;
         }
-        if let Some(last) = record.and_then(|r| r.last_played) {
+        let mut last = record.and_then(|r| r.last_played);
+        // A recomp's own game (Arcade 2.2.8) knew it as recompId
+        let mut ids: Vec<String> = game.get("recomps").and_then(Value::as_array).into_iter().flatten().filter_map(|r| r["id"].as_str().map(String::from)).collect();
+        if ids.is_empty() && game.platform() == crate::recomp::PLATFORM && !game.str("recompId").is_empty() {
+            ids.push(game.str("recompId").to_string());
+        }
+        if !ids.is_empty() || game.contains_key("recompSeconds") {
+            let records: Vec<&Rec> = ids.iter().filter_map(|id| launcher?.get(&format!("recomp:{id}"))).collect();
+            let recomp_seconds = records.iter().map(|r| r.seconds.round()).sum::<f64>();
+            if game.num("recompSeconds") != recomp_seconds {
+                game.set("recompSeconds", recomp_seconds as u64);
+                changed = true;
+            }
+            last = records.iter().filter_map(|r| r.last_played.clone()).chain(last).max();
+        }
+        if let Some(last) = last {
             if game.str("lastPlayed").is_empty() || last.as_str() > game.str("lastPlayed") {
                 game.set("lastPlayed", last);
                 changed = true;

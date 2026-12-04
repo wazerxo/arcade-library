@@ -640,7 +640,7 @@ pub fn find(game: &Game, root: &str, emulators: &Map<String, Value>, app_data: &
         "PS3" => ps3(game, exe_dir("PS3").as_deref(), &mut found),
         // The recomp's own version, as Recomp Launcher installed it; DLC is set up in the launcher
         crate::recomp::PLATFORM => {
-            found.base = Some(game.str("recompVersion")).filter(|v| !v.is_empty()).unwrap_or("1.0").trim_start_matches('v').to_string();
+            found.base = game.get("recomps").and_then(|r| r[0]["version"].as_str()).filter(|v| !v.is_empty()).unwrap_or("1.0").trim_start_matches('v').to_string();
             has_dlc = false;
         }
         "Xbox 360" => {

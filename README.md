@@ -64,9 +64,11 @@ To take a game out, right-click it and choose **Delete game**. Tick **Also delet
 
 ### Recomps
 
-Recomps (PC versions of console games rebuilt from the game's own code) installed with [Recomp Launcher](https://recomplauncher.com) show up as the **Recomp** console, on Windows and Linux. Arcade finds every recomp the launcher has installed, and any recomp folder with a `recomplauncher.json` in your game folder.
-- Each one is named after the original game (*Mario Kart World*, *The Legend of Zelda: Tears of the Kingdom*), so it gets that game's info and art. If you also have the console version, the recomp is called *Mario Kart World (Recomp)*.
-- **Play** starts it through Recomp Launcher, which sets it up, keeps it updated and times it. Arcade shows the playtime the launcher records, and refreshes it when you close the game. Arcade finds the launcher where its installer puts it; if it's somewhere else (an AppImage on Linux), set its path under **Recomp Launcher** in Settings. Without the launcher, Arcade starts the recomp's own program when it can.
+Recomps (PC versions of console games rebuilt from the game's own code) installed with [Recomp Launcher](https://recomplauncher.com) work in Arcade on Windows and Linux. Arcade finds every recomp the launcher has installed, and any recomp folder with a `recomplauncher.json` in your game folder.
+- A recomp of a game you have joins that game: *Mario Kart World* stays one game, and **Play** asks whether to use your emulator (Fritchii or Lichii for Switch 2) or the recomp. Arcade finds the game from the dump the recomp was built from, else the same IGDB game or name, on the console the recomp was made from.
+- A recomp of a game you don't have is a game of its own, named after the original game, so it gets that game's info and art.
+- The **Recomp** console lists every game that has a recomp. A recomp's playtime adds to the game's emulator playtime.
+- The recomp starts through Recomp Launcher, which sets it up, keeps it updated and times it. Arcade shows the playtime the launcher records, and refreshes it when you close the game. Arcade finds the launcher where its installer puts it; if it's somewhere else (an AppImage on Linux), set its path under **Recomp Launcher** in Settings. Without the launcher, Arcade starts the recomp's own program when it can.
 - Arcade only takes recomps out of its library. Uninstall them in Recomp Launcher, since their saves are kept in their folder.
 
 ## Playtime
