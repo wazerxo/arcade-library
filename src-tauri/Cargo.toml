@@ -1,6 +1,6 @@
 [package]
 name = "arcade-library"
-version = "2.2.7"
+version = "2.2.8"
 description = "A personal desktop library and launcher for emulator games"
 edition = "2021"
 publish = false
