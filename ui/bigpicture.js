@@ -350,7 +350,7 @@
     const list = allConsoles();
     panelAt = Math.max(0, Math.min(list.length - 1, panelAt));
     el('bp-panel-list').innerHTML = list.map((p, i) => {
-      const count = p === RECENT ? recentGames().length : games.filter(g => g.platform === p).length;
+      const count = p === RECENT ? recentGames().length : games.filter(g => gameConsoles(g).includes(p)).length;
       return `<button type="button" class="${i === panelAt ? 'at' : ''}" data-shelf="${esc(p)}"><i class="bp-tick ${hiddenShelves.has(p) ? '' : 'on'}"></i><span>${esc(p)}</span><small>${count.toLocaleString()}</small></button>`;
     }).join('');
     el('bp-panel-list').querySelector('.at')?.scrollIntoView({ block: 'nearest' });
@@ -458,14 +458,17 @@
     else if (k === ' ') { e.preventDefault(); play(); }
     else if (k === 'Escape' || k === 'Backspace') { e.preventDefault(); e.stopImmediatePropagation(); close(); }
   }, true);
+  // A click on the chosen box opens Inspect a moment later, so a double-click can play instead
+  let clickTimer = 0;
   world.addEventListener('click', e => {
     const slot = e.target.closest('.bp-slot');
     if (!slot) return;
     const r = +slot.dataset.r, i = +slot.dataset.i;
-    if (r === ri && i === sel[ri]) inspect();
+    clearTimeout(clickTimer);
+    if (r === ri && i === sel[ri]) clickTimer = setTimeout(inspect, 250);
     else { ri = r; sel[r] = i; update(); }
   });
-  world.addEventListener('dblclick', e => { if (e.target.closest('.bp-slot')) play(); });
+  world.addEventListener('dblclick', e => { if (e.target.closest('.bp-slot')) { clearTimeout(clickTimer); play(); } });
   let wheelAt = 0;
   root.addEventListener('wheel', e => {
     if (panelOn) return; // the panel's list scrolls normally
@@ -496,6 +499,16 @@
     if (dialog?.id === 'inspect' && window.inspectPad) { window.inspectPad(n); return; }
     if (panelOn) { panelKey({ up: 'up', down: 'down', left: 'left', right: 'right', A: 'toggle', X: 'all', B: 'close', Y: 'close', Start: 'close' }[n]); return; }
     if (n === 'Y' && !dialog) { openPanel(); return; }
+    // Other dialogs (Play's emulator-or-recomp choice): the d-pad moves between buttons, A presses, B closes.
+    // Made-up key presses can't do that, the browser ignores them for focus and clicks.
+    if (dialog && (DIRS[n] || n === 'A' || n === 'B')) {
+      const buttons = [...dialog.querySelectorAll('button:not([disabled])')].filter(b => b.offsetParent);
+      const at = buttons.indexOf(document.activeElement);
+      if (n === 'B') dialog.close();
+      else if (n === 'A') (at >= 0 ? buttons[at] : buttons[0])?.click();
+      else if (buttons.length) buttons[at < 0 ? 0 : (at + (DIRS[n][0] + DIRS[n][1] > 0 ? 1 : buttons.length - 1)) % buttons.length].focus();
+      return;
+    }
     if (dialog) {
       const target = dialog.contains(document.activeElement) ? document.activeElement : dialog;
       const k = DIRS[n]?.[2] || { A: 'Enter', B: 'Escape', X: 'd', Y: 'm', LB: 'f' }[n];

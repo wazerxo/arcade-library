@@ -612,7 +612,17 @@ export function createStage(canvas) {
   let model = null, glows = [], shownAt = 0, sway = .5, running = false;
 
   function show(name, rimColor) {
-    if (model) { turn.remove(model); model.traverse(o => { o.geometry?.dispose(); }); }
+    // Free the old console's materials and textures too (its 1024px lid art and labels), not only its shapes
+    if (model) {
+      turn.remove(model);
+      model.traverse(o => {
+        o.geometry?.dispose();
+        for (const m of [].concat(o.material || [])) {
+          for (const v of Object.values(m)) if (v?.isTexture && v !== GRAIN) v.dispose(); // the shared grain stays
+          m.dispose();
+        }
+      });
+    }
     const build = BUILD[name] || BUILD.GameCube;
     model = build();
     model.userData.lift ??= { PS1: 1.2, Genesis: 1.2, N64: 1.1, SNES: 1, Xbox: 1, NES: .6, PS2: .6 }[name] || 0;

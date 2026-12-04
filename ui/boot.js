@@ -29,7 +29,7 @@
     <div class="boot-emblem" id="boot-emblem"></div><div class="boot-black"></div>`;
   document.body.appendChild(el);
   const $b = id => document.getElementById(id);
-  let timers = [], running = null;
+  let timers = [], running = null, skipWait = null;
 
   function looksFor(g) {
     let p = g.platform;
@@ -40,13 +40,15 @@
   function boxHTML(g) {
     const art = g.caseArt || {};
     if (art.front) return `<img src="${esc(art.front)}" alt="">`;
-    if (art.full) return `<div class="boot-sleeve" style="background-image:url('${esc(art.full)}')"></div>`;
+    // Quotes, backslashes and line breaks percent-encoded, so a title like "Luigi's Mansion" can't end the url()
+    if (art.full) return `<div class="boot-sleeve" style="background-image:url(&quot;${esc(String(art.full).replace(/["'\\\n]/g, c => '%' + c.charCodeAt(0).toString(16).padStart(2, '0')))}&quot;)"></div>`;
     return g.cover ? `<img src="${esc(g.cover)}" alt="">` : `<div class="boot-nocover">${esc(g.info?.name || g.title)}</div>`;
   }
   const later = (ms, fn) => timers.push(setTimeout(fn, ms));
   function stop() {
     timers.forEach(clearTimeout);
     timers = [];
+    skipWait?.(); // skipped while waiting to launch: the launch still goes ahead
     el.classList.remove('shown', 'black');
     later(450, () => { el.classList.add('hidden'); window.boot3d?.hide(); });
     running = null;
@@ -86,10 +88,12 @@
     }));
     if (!emu) window.arcade.gameDetails?.(title).then(d => { if (!d?.emulator) return; emu = d.emulator; if (running === title) $b('boot-status').textContent = `Starting in ${emu}`; }).catch(() => {});
     const started = Date.now();
-    await new Promise(r => later(LAUNCH_AT, r));
+    await new Promise(r => { skipWait = r; later(LAUNCH_AT, r); });
+    skipWait = null;
     if (running !== title) return realLaunch(title, emulator); // skipped before the launch: still start the game
     try {
       const result = await window.arcade.launch(title, emulator ?? null);
+      markPlayed(title);
       const name = emu || result.emulator;
       $('#scan-status').textContent = `Launched with ${name}. Playtime will be saved when the emulator closes.`;
       if (running !== title) return;

@@ -7,7 +7,7 @@ use crate::AppState;
 use serde_json::{json, Map, Value};
 use std::collections::{HashMap, HashSet};
 use std::fs;
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::Arc;
 use std::time::Instant;
@@ -178,7 +178,7 @@ fn find_games(db: &Db, app_data: &Path) -> Vec<Game> {
                     found.push(new_game(title, platform, &game_dir));
                 }
             }
-            continue;
+            // and on to the walk below for .wud and .wux disc images
         }
         if platform == "PS3" {
             // Disc folders: the title from the game's own PARAM.SFO.
@@ -812,9 +812,13 @@ pub fn delete_targets(path: &Path, root: &Path) -> Result<Vec<PathBuf>, String> 
         None
     };
     if let Some(dir) = folder {
-        let inside = !root.as_os_str().is_empty() && path_key(&dir.to_string_lossy()).starts_with(&(path_key(&root.to_string_lossy()).trim_end_matches(['\\', '/']).to_string() + std::path::MAIN_SEPARATOR_STR));
-        let depth = dir.strip_prefix(root).map(|r| r.components().count()).unwrap_or(0);
-        if !inside || depth < 2 {
+        // Compared as the real paths: their true letter case on Windows, and no ".." to climb out with on Linux
+        let real = |p: &Path| fs::canonicalize(p).unwrap_or_else(|_| p.to_path_buf());
+        let depth = match dir.exists() && !root.as_os_str().is_empty() {
+            true => real(&dir).strip_prefix(real(root)).ok().filter(|r| r.components().all(|c| matches!(c, Component::Normal(_)))).map_or(0, |r| r.components().count()),
+            false => 0,
+        };
+        if depth < 2 {
             return Err("This game's folder is outside your game folder, so Arcade won't delete it. Use Show in folder to delete it yourself.".into());
         }
         return Ok(vec![dir]);
@@ -1008,6 +1012,13 @@ mod tests {
         assert!(delete_targets(&ps2, &root).is_err());
         assert!(delete_targets(&wiiu, &root.join("ps2")).is_err());
         assert!(delete_targets(&wiiu, Path::new("")).is_err());
+        // No climbing out with "..", and a ROM folder typed in another letter case still works on Windows
+        let outside = root.with_extension("outside");
+        fs::create_dir_all(&outside).unwrap();
+        assert!(delete_targets(&root.join("wiiu").join("..").join("..").join(outside.file_name().unwrap()), &root).is_err());
+        #[cfg(windows)]
+        assert_eq!(delete_targets(&wiiu, Path::new(&root.to_string_lossy().to_uppercase())).unwrap(), vec![wiiu.clone()]);
+        let _ = fs::remove_dir_all(&outside);
         let _ = fs::remove_dir_all(&root);
     }
 

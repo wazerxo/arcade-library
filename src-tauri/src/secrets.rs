@@ -26,6 +26,9 @@ mod dpapi {
         CRYPT_INTEGER_BLOB { cbData: data.len() as u32, pbData: data.as_ptr() as *mut u8 }
     }
     fn take(out: CRYPT_INTEGER_BLOB) -> Vec<u8> {
+        if out.pbData.is_null() {
+            return Vec::new();
+        }
         unsafe {
             let v = std::slice::from_raw_parts(out.pbData, out.cbData as usize).to_vec();
             LocalFree(out.pbData as _);

@@ -68,8 +68,10 @@ function render(){const q=$('#search').value.toLowerCase().trim(),inCollection=a
  if(currentPage==='stats')renderStats();updateShelfArrows();if(currentPage==='game')renderGame();
 }
 // renderStats lives in stats.js.
-async function launchWithEmulator(title,emulator){if(!window.arcade){alert('Game launching is available in the installed desktop app.');return}try{const result=await window.arcade.launch(title,emulator);$('#scan-status').textContent=`Launched with ${result.emulator}. Playtime will be saved when the emulator closes.`}catch(error){alert(error.message||String(error))}}
-function launch(title){const g=games.find(x=>x.title===title);if(!g)return;recent=[title,...recent.filter(n=>n!==title)].slice(0,12);g.lastPlayed=new Date().toISOString();save();render();const choices=playChoices(g);if(choices.length>1){showPlayChoices(g,choices);return}launchWithEmulator(title,choices[0]?.value||undefined)}
+// Into Recent games once it has really started (not when the choice is cancelled or the launch fails)
+function markPlayed(title){const g=games.find(x=>x.title===title);if(!g)return;recent=[title,...recent.filter(n=>n!==title)].slice(0,12);g.lastPlayed=new Date().toISOString();save();render()}
+async function launchWithEmulator(title,emulator){if(!window.arcade){alert('Game launching is available in the installed desktop app.');return}try{const result=await window.arcade.launch(title,emulator);markPlayed(title);$('#scan-status').textContent=`Launched with ${result.emulator}. Playtime will be saved when the emulator closes.`}catch(error){alert(error.message||String(error))}}
+function launch(title){const g=games.find(x=>x.title===title);if(!g)return;const choices=playChoices(g);if(choices.length>1){showPlayChoices(g,choices);return}launchWithEmulator(title,choices[0]?.value||undefined)}
 // How a game can be played: its emulator (Fritchii or Lichii for Switch 2), and each of its recomps.
 function playChoices(g){const c=[];
  if(g.platform==='Switch 2')c.push({value:'Fritchii',name:'FRITCHII',text:'Launch with Fritchii'},{value:'Lichii',name:'LICHII',text:'Launch with Lichii'});
@@ -102,8 +104,8 @@ function renderSidebar(){
  $('#collections').innerHTML=''}
 var sideOrder=getSaved('arcade.sideOrder',[]);
 // Console sections removed from the sidebar (right-click › Remove from sidebar). New collection › Console brings them back.
-var hiddenConsoles=new Set(getSaved('arcade.hiddenConsoles',[]));
-function saveHiddenConsoles(){localStorage.setItem('arcade.hiddenConsoles',JSON.stringify([...hiddenConsoles]))}
+var hiddenConsoles=new Set(getSaved('arcade.sidebarHiddenConsoles',[]));
+function saveHiddenConsoles(){localStorage.setItem('arcade.sidebarHiddenConsoles',JSON.stringify([...hiddenConsoles]))}
 // Hold the left button on a section's heading and drag it up or down to move it.
 (()=>{const box=$('#consoles'),bar=document.querySelector('.sidebar');let drag=null,swallowClick=false;
  const clear=()=>box.querySelectorAll('.drop-before').forEach(s=>s.classList.remove('drop-before'));
@@ -143,9 +145,9 @@ function openCollectionDialog(title='',edit=-1){const c=collections[edit]||null;
  $('#collection-name-field').classList.toggle('hidden',!!c);form.elements.name.required=!c;
  $('#collection-help').textContent=c?'Tick the games to keep in this collection.':'Choose the games to include. You can change this later.';
  $('#collection-submit').textContent=c?'SAVE':'CREATE COLLECTION';
- const removed=[...hiddenConsoles].filter(p=>games.some(g=>g.platform===p)).sort((a,b)=>platforms.indexOf(a)-platforms.indexOf(b));
+ const removed=[...hiddenConsoles].filter(p=>games.some(g=>gameConsoles(g).includes(p))).sort((a,b)=>platforms.indexOf(a)-platforms.indexOf(b));
  $('#collection-kind').classList.toggle('hidden',!!c||!removed.length);
- $('#collection-consoles').innerHTML=removed.map(p=>`<label><input type="checkbox" name="console" value="${esc(p)}"><span>${esc(p)}</span><small>${games.filter(g=>g.platform===p).length} games</small></label>`).join('');
+ $('#collection-consoles').innerHTML=removed.map(p=>`<label><input type="checkbox" name="console" value="${esc(p)}"><span>${esc(p)}</span><small>${games.filter(g=>gameConsoles(g).includes(p)).length} games</small></label>`).join('');
  setCollectionKind('collection');
  const order=games.map((g,i)=>[g,i]).sort((a,b)=>titleOrder(a[0].platform,b[0].platform)||bySideName(a[0],b[0]));
  const members=new Set(c?.games||[]);$('#collection-games').innerHTML=order.map(([g,i])=>`<label data-find="${esc((sideName(g)+' '+g.platform).toLowerCase())}"><input type="checkbox" name="member" value="${i}" ${(c?members.has(g.title):title===g.title)?'checked':''}><span>${esc(sideName(g))}</span><small>${esc(g.platform)}</small></label>`).join('');
@@ -196,7 +198,7 @@ $('#emulator-settings').addEventListener('click',async e=>{const button=e.target
 $('#browse-rom-root').onclick=async()=>{if(!window.arcade)return;const selected=await window.arcade.browseFolder();if(selected)$('#rom-root').value=selected};
 $('#save-settings').onclick=async()=>{appSettings.romRoot=$('#rom-root').value.trim();appSettings.emulators=appSettings.emulators||{};document.querySelectorAll('[data-emulator-path]').forEach(input=>appSettings.emulators[input.dataset.emulatorPath]=input.value.trim());if(window.arcade)appSettings=await window.arcade.saveSettings(appSettings);$('#scan-status').textContent='Settings saved on this PC.'};
 $('#scan-games').onclick=async()=>{if(!window.arcade){$('#scan-status').textContent='Scanning is available in the desktop app.';return}await $('#save-settings').onclick();$('#scan-status').textContent='Scanning game folders…';try{const found=await window.arcade.scan();games=found.games;render();if(found.pending?.length)window.pickGames?.(found.pending,'scan');$('#scan-status').textContent=`Scan complete · ${games.length} games in your library.`}catch(error){$('#scan-status').textContent=error.message||String(error)}};
-window.arcade?.onPlaytime?.(update=>{const g=games.find(x=>x.title===update.title);if(g){g.hours=update.hours;g.playSeconds=update.seconds||Math.round(update.hours*3600);g.emulatorSeconds=update.emulatorSeconds||0;g.recompSeconds=update.recompSeconds||0;g.lastPlayed=update.lastPlayed||new Date().toISOString();if(update.sessions)g.sessions=update.sessions}recent=update.recent||recent;save();render()});
+window.arcade?.onPlaytime?.(update=>{const g=games.find(x=>x.title===update.title);if(g){g.hours=update.hours;g.playSeconds=update.seconds??Math.round(update.hours*3600);g.emulatorSeconds=update.emulatorSeconds||0;g.recompSeconds=update.recompSeconds||0;g.lastPlayed=update.lastPlayed||new Date().toISOString();if(update.sessions)g.sessions=update.sessions}recent=update.recent||recent;save();render()});
 // ---------- Game page ----------
 let currentPage='library',currentGame='',saveTimer=0;const gameDetails={};
 const LANGUAGES={En:'English',Fr:'French',De:'German',Es:'Spanish',It:'Italian',Nl:'Dutch',Pt:'Portuguese',Ru:'Russian',Ja:'Japanese',Ko:'Korean',Zh:'Chinese','Zh-Hans':'Chinese (Simplified)','Zh-Hant':'Chinese (Traditional)',Sv:'Swedish',Da:'Danish',No:'Norwegian',Fi:'Finnish',Pl:'Polish'};

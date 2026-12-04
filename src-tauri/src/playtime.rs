@@ -426,7 +426,7 @@ fn find_record(records: &Records, game: &Game) -> Option<Rec> {
     let path = game.path()?;
     let key = match game.platform() {
         "PS3" => path_record_key(path),
-        "RetroArch" => format!("file:{}", Path::new(path).file_stem()?.to_string_lossy().to_lowercase()),
+        p if p == "RetroArch" || crate::retro::by_platform(p).is_some() => format!("file:{}", Path::new(path).file_stem()?.to_string_lossy().to_lowercase()),
         _ => return None,
     };
     records.get(&key).cloned()
@@ -439,8 +439,11 @@ pub fn apply(games: &mut [Game], app_data: &Path, documents: Option<&Path>, emul
     let launcher = by_platform.get(crate::recomp::PLATFORM);
     let mut changed = false;
     for game in games.iter_mut() {
-        let record = by_platform.get(game.platform()).and_then(|records| find_record(records, game));
-        let seconds = record.as_ref().map_or(0.0, |r| r.seconds.round());
+        // RetroArch's games carry their console ("NES"), its logs are kept under RetroArch
+        let source = if crate::retro::by_platform(game.platform()).is_some() { "RetroArch" } else { game.platform() };
+        let record = by_platform.get(source).and_then(|records| find_record(records, game));
+        // No record (the ROM drive unplugged, the emulator's folder away): the saved time stays
+        let seconds = record.as_ref().map_or(game.num("emulatorSeconds"), |r| r.seconds.round());
         if game.num("emulatorSeconds") != seconds {
             game.set("emulatorSeconds", seconds as u64);
             changed = true;
@@ -451,7 +454,8 @@ pub fn apply(games: &mut [Game], app_data: &Path, documents: Option<&Path>, emul
         if ids.is_empty() && game.platform() == crate::recomp::PLATFORM && !game.str("recompId").is_empty() {
             ids.push(game.str("recompId").to_string());
         }
-        if !ids.is_empty() || game.contains_key("recompSeconds") {
+        // Only while Recomp Launcher's library can be read, so a missing one doesn't wipe the time
+        if launcher.is_some_and(|l| !l.is_empty()) && (!ids.is_empty() || game.contains_key("recompSeconds")) {
             let records: Vec<&Rec> = ids.iter().filter_map(|id| launcher?.get(&format!("recomp:{id}"))).collect();
             let recomp_seconds = records.iter().map(|r| r.seconds.round()).sum::<f64>();
             if game.num("recompSeconds") != recomp_seconds {

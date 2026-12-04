@@ -289,7 +289,7 @@ impl Sony {
 fn sony_buttons(r: &[u8], dualsense: bool) -> Option<u16> {
     // Where the left stick and the first button byte are in each report
     let (sticks, at) = match (r.first()?, dualsense) {
-        (0x01, true) if r.len() >= 64 => (1, 8), // DualSense over USB
+        (0x01, true) if r.len() == 64 => (1, 8), // DualSense over USB (Windows pads the short Bluetooth one to 78 bytes)
         (0x01, _) => (1, 5),                     // DualShock 4 over USB, and both pads' short Bluetooth report
         (0x31, true) => (2, 9),                  // DualSense full Bluetooth report
         (0x11, false) => (3, 7),                 // DualShock 4 full Bluetooth report

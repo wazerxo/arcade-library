@@ -319,7 +319,7 @@ async fn save_library(st: St<'_>, data: Value) -> Res<()> {
     }
     for item in list("games") {
         let Value::Object(item) = item else { continue };
-        let at = match item.get("path").and_then(Value::as_str) {
+        let at = match item.path() {
             Some(p) => by_path.get(p).copied(),
             None => by_title.get(item.title()).copied(),
         };
@@ -460,12 +460,13 @@ async fn igdb_set_keys(st: St<'_>, client_id: Option<String>, client_secret: Opt
         let mut saved = db.obj("igdb");
         saved.set("clientId", client_id.unwrap_or_default().trim());
         let secret = client_secret.unwrap_or_default();
+        let secret = secret.trim();
         if !secret.is_empty() {
             saved.remove("secretDpapi");
             saved.remove("secretPlain");
-            match secrets::encrypt(secret.trim()) {
+            match secrets::encrypt(secret) {
                 Some(sealed) => saved.set("secretDpapi", sealed),
-                None => saved.set("secretPlain", secret.trim()),
+                None => saved.set("secretPlain", secret),
             }
         }
         db.extra.insert("igdb".into(), Value::Object(saved));

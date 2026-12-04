@@ -146,6 +146,7 @@ pub fn rdb_names(file: &Path) -> HashMap<String, String> {
 
 /// The few MessagePack values an .rdb holds; numbers and binary data are read past.
 enum Mp {
+    Nil,
     Str(String),
     Map(Vec<(String, Mp)>),
     Other,
@@ -187,7 +188,7 @@ impl Msgpack<'_> {
             0x80..=0x8f => self.items((t & 0x0f) as usize, true),
             0x90..=0x9f => self.items((t & 0x0f) as usize, false),
             0xa0..=0xbf => self.string((t & 0x1f) as usize),
-            0xc0 => None,
+            0xc0 => Some(Mp::Nil), // a field with no value; a nil between games still ends the loop below
             0xc4 | 0xc5 | 0xc6 => { let n = self.uint(1 << (t - 0xc4))?; self.take(n).map(|_| Mp::Other) }
             0xcc..=0xcf => self.take(1 << (t - 0xcc)).map(|_| Mp::Other),
             0xd0..=0xd3 => self.take(1 << (t - 0xd0)).map(|_| Mp::Other),

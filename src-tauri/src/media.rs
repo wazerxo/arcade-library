@@ -7,7 +7,11 @@ use std::sync::Arc;
 use tauri::http::{Request, Response};
 use tauri::{Manager, Runtime, UriSchemeContext};
 
+// Windows (WebView2) serves custom protocols as http://<name>.localhost, Linux and macOS as <name>://localhost.
+#[cfg(windows)]
 pub const ORIGIN: &str = "http://media.localhost/";
+#[cfg(not(windows))]
+pub const ORIGIN: &str = "media://localhost/";
 const SEGMENT: &AsciiSet = &NON_ALPHANUMERIC.remove(b'-').remove(b'_').remove(b'.');
 
 /// The page address of a file inside the media folder.
@@ -25,7 +29,8 @@ pub fn url_for(media_dir: &Path, file: &Path) -> String {
 
 /// The file behind a media address, if it really is inside the media folder.
 pub fn path_for(media_dir: &Path, url: &str) -> Option<PathBuf> {
-    let rest = url.strip_prefix(ORIGIN)?;
+    // Either form, so addresses saved by the other system still resolve
+    let rest = url.strip_prefix(ORIGIN).or_else(|| url.strip_prefix("http://media.localhost/")).or_else(|| url.strip_prefix("media://localhost/"))?;
     let rest = rest.split(['?', '#']).next().unwrap_or("");
     let mut path = media_dir.to_path_buf();
     for part in rest.split('/') {

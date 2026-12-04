@@ -23,7 +23,7 @@ document.querySelectorAll('[data-trash]').forEach((e) => { e.textContent = windo
       browseExecutable: () => invoke('browse_executable'),
       browseFolder: () => invoke('browse_folder'),
       onPlaytime: on('arcade:playtime'),
-      saveLibrary: data => { invoke('save_library', { data }).catch(console.error); },
+      saveLibrary: data => { if (initial) invoke('save_library', { data }).catch(console.error); }, // never overwrite a library that failed to load
       gameDetails: title => invoke('game_details', { title }),
       gameExtras: title => invoke('game_extras', { title }),
       showInFolder: title => invoke('show_in_folder', { title }),
