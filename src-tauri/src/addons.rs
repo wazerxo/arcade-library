@@ -638,6 +638,11 @@ pub fn find(game: &Game, root: &str, emulators: &Map<String, Value>, app_data: &
             n3ds(game, &playtime::azahar_dirs(exe_dir("3DS"), app_data), &mut found);
         }
         "PS3" => ps3(game, exe_dir("PS3").as_deref(), &mut found),
+        // The recomp's own version, as Recomp Launcher installed it; DLC is set up in the launcher
+        crate::recomp::PLATFORM => {
+            found.base = Some(game.str("recompVersion")).filter(|v| !v.is_empty()).unwrap_or("1.0").trim_start_matches('v').to_string();
+            has_dlc = false;
+        }
         "Xbox 360" => {
             let dirs = [exe_dir("Xbox 360").map(|d| d.join("content")), documents.map(|d| d.join("Xenia").join("content"))];
             x360(game, &playtime::existing_dirs(dirs), &mut found);

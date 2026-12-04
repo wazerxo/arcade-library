@@ -15,6 +15,7 @@
     'Xbox': { name: 'Xbox', theme: 'xbox', emblem: '<div class="boot-xbox"><i></i></div>' },
     'Xbox 360': { name: 'Xbox 360', theme: 'xbox360', emblem: '<div class="boot-x360"><i></i><b></b></div>' },
     'RetroArch': { name: 'RetroArch', theme: 'retro', emblem: '<div class="boot-disc"></div>' },
+    'Recomp': { name: 'Recomp', theme: 'retro', emblem: '<div class="boot-disc"></div>' },
     'Other': { name: 'Game', theme: 'retro', emblem: '<div class="boot-disc"></div>' }
   };
   const SHOW_MS = 4200;   // how long the screen stays before fading to black

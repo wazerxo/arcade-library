@@ -289,7 +289,7 @@ pub async fn test(st: &AppState) -> Result<(), String> {
 /// match for last time (remembered as infoMiss), so a few new games don't wait behind thousands of old misses.
 pub async fn fetch_all(st: &AppState, only_missing: bool, only: Option<&std::collections::HashSet<String>>, hooks: &Hooks<'_>) -> Result<Map<String, Value>, String> {
     let mut skipped = 0;
-    let todo: Vec<(String, String)> = st
+    let todo: Vec<(String, String, Option<i64>)> = st
         .db()
         .games
         .iter()
@@ -300,15 +300,23 @@ pub async fn fetch_all(st: &AppState, only_missing: bool, only: Option<&std::col
             skipped += skip as usize;
             !skip
         })
-        .map(|g| (g.title().to_string(), g.platform().to_string()))
+        .map(|g| (g.title().to_string(), g.platform().to_string(), g.get("recompIgdb").and_then(as_int)))
         .collect();
     let (mut matched, mut not_found, mut failed) = (0, Vec::<String>::new(), Vec::<String>::new());
-    for (i, (title, platform)) in todo.iter().enumerate() {
+    for (i, (title, platform, known)) in todo.iter().enumerate() {
         hooks.wait_while_paused().await;
         hooks.progress(json!({ "done": i, "total": todo.len(), "title": title, "phase": "info", "updated": matched }));
         let outcome: Result<Option<Option<Value>>, String> = async {
-            let rows = search(st, &search_title(title), Some(platform), 10).await?;
-            match best_match(title, &rows) {
+            // A recomp: Recomp Launcher's catalog names the game's IGDB entry; its title may end in " (Recomp)"
+            if let Some(id) = known {
+                let rows = query(st, "games", &format!("fields {GAME_FIELDS}; where id = {id};")).await?;
+                if let Some(row) = rows.as_array().and_then(|r| r.first()) {
+                    return apply(st, title, row).await.map(Some);
+                }
+            }
+            let name = title.strip_suffix(" (Recomp)").unwrap_or(title);
+            let rows = search(st, &search_title(name), Some(platform), 10).await?;
+            match best_match(name, &rows) {
                 Some(row) => apply(st, title, row).await.map(Some),
                 None => Ok(None),
             }

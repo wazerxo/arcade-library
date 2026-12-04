@@ -8,7 +8,7 @@ pub type Game = Map<String, Value>;
 pub fn default_emulators() -> Map<String, Value> {
     [
         "3DS", "GameCube", "Wii", "Wii U", "Switch", "Switch 2 · Fritchii", "Switch 2 · Lichii", "DS", "PS2", "PS3",
-        "Xbox", "Xbox 360", "RetroArch", "RetroArch core",
+        "Xbox", "Xbox 360", "RetroArch", "RetroArch core", "Recomp Launcher",
     ]
     .into_iter()
     .map(|k| (k.to_string(), Value::from("")))

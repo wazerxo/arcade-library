@@ -62,6 +62,13 @@ In the sidebar, right-click a console and choose **Remove from sidebar** to hide
 
 To take a game out, right-click it and choose **Delete game**. Tick **Also delete the game's files** to send them to the Recycle Bin; otherwise the files stay and scans skip the game until you press **Bring them back** in Settings. **F11** switches full screen on and off.
 
+### Recomps
+
+Recomps (PC versions of console games rebuilt from the game's own code) installed with [Recomp Launcher](https://recomplauncher.com) show up as the **Recomp** console, on Windows and Linux. Arcade finds every recomp the launcher has installed, and any recomp folder with a `recomplauncher.json` in your game folder.
+- Each one is named after the original game (*Mario Kart World*, *The Legend of Zelda: Tears of the Kingdom*), so it gets that game's info and art. If you also have the console version, the recomp is called *Mario Kart World (Recomp)*.
+- **Play** starts it through Recomp Launcher, which sets it up, keeps it updated and times it. Arcade shows the playtime the launcher records, and refreshes it when you close the game. Arcade finds the launcher where its installer puts it; if it's somewhere else (an AppImage on Linux), set its path under **Recomp Launcher** in Settings. Without the launcher, Arcade starts the recomp's own program when it can.
+- Arcade only takes recomps out of its library. Uninstall them in Recomp Launcher, since their saves are kept in their folder.
+
 ## Playtime
 
 - The library and the Stats page each have a Consoles menu to show or hide consoles; each remembers its own choice.

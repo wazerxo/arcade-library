@@ -1,7 +1,7 @@
 // Scanning the ROM folders, launching games and timing how long they run.
 use crate::db::{iso, iso_now, Db, Game, GameExt};
 use crate::playtime::{self, ext_of};
-use crate::retro;
+use crate::{recomp, retro};
 use crate::text::re;
 use crate::AppState;
 use serde_json::{json, Map, Value};
@@ -144,7 +144,7 @@ fn file_deleted(path: &Path) -> bool {
 }
 
 /// Every game in the ROM folders, except those removed from the library with their files kept.
-fn find_games(db: &Db) -> Vec<Game> {
+fn find_games(db: &Db, app_data: &Path) -> Vec<Game> {
     let root = PathBuf::from(db.rom_root());
     let folders = [
         ("3DS", "3DS"),
@@ -224,10 +224,35 @@ fn find_games(db: &Db) -> Vec<Game> {
         });
     }
     found.extend(scan_retro(&root, &db.emulator("RetroArch")));
+    found.extend(scan_recomps(&root, app_data));
     // Skip games removed from the library with their files kept.
     let removed: HashSet<String> = removed_paths(db).into_iter().collect();
     found.retain(|g| g.path().is_none_or(|p| !removed.contains(&path_key(p))));
     found
+}
+
+/// Recomps (see recomp.rs), each one game whose file is its folder. Titled after the original game (from Recomp
+/// Launcher's catalog, else the dump it was built from), so its info and art are the game's.
+fn scan_recomps(root: &Path, app_data: &Path) -> Vec<Game> {
+    recomp::find(root, app_data)
+        .into_iter()
+        .map(|r| {
+            let from_dump = r.source.as_deref().map(|s| if s.is_dir() || s.extension().is_none() { clean_dir(s) } else { clean_title(s) });
+            let title = [r.game, from_dump, Some(r.label)].into_iter().flatten().find(|t| !t.is_empty()).unwrap_or_else(|| r.id.clone());
+            let mut g = new_game(title, recomp::PLATFORM, &r.dir);
+            g.set("recompId", r.id);
+            if !r.version.is_empty() {
+                g.set("recompVersion", r.version);
+            }
+            if let Some(program) = r.program {
+                g.set("recompProgram", program.to_string_lossy().into_owned());
+            }
+            if let Some(id) = r.igdb {
+                g.set("recompIgdb", id);
+            }
+            g
+        })
+        .collect()
 }
 
 /// The RetroArch consoles: every folder in the ROM folder named after one (see retro.rs), one copy of each game.
@@ -340,13 +365,13 @@ pub fn key_set(paths: &[String]) -> HashSet<String> {
 }
 
 /// Games in the ROM folders that aren't in the library, skipped ones included (for picking games by hand).
-pub fn not_in_library(db: &Db) -> Vec<Game> {
+pub fn not_in_library(db: &Db, app_data: &Path) -> Vec<Game> {
     let have: HashSet<String> = db.games.iter().filter_map(|g| g.path().map(path_key)).collect();
-    find_games(db).into_iter().filter(|g| g.path().is_some_and(|p| !have.contains(&path_key(p)))).collect()
+    find_games(db, app_data).into_iter().filter(|g| g.path().is_some_and(|p| !have.contains(&path_key(p)))).collect()
 }
 
 pub fn scan_roms(st: &AppState, db: &mut Db, accept: Accept) -> Scan {
-    let found = find_games(db);
+    let found = find_games(db, &st.app_data);
     // Keep what was saved about games that were already in the library.
     let old_by_path: HashMap<String, &Game> = db.games.iter().filter_map(|g| Some((path_key(g.path()?), g))).collect();
     let skipped = skipped_paths(db);
@@ -367,8 +392,17 @@ pub fn scan_roms(st: &AppState, db: &mut Db, accept: Accept) -> Scan {
                 for key in ["title", "platform", "path"] {
                     m.set(key, g[key].clone());
                 }
-                // A title made unique when it was added ("Tetris (Game Boy)") stays as it was
-                if retro::by_platform(g.platform()).is_some() && old.title().starts_with(g.title()) {
+                // A recomp's details follow the launcher (a new version, a program that moved)
+                for key in ["recompId", "recompVersion", "recompProgram", "recompIgdb"] {
+                    match g.get(key) {
+                        Some(v) => m.set(key, v.clone()),
+                        None => {
+                            m.remove(key);
+                        }
+                    }
+                }
+                // A title made unique when it was added ("Tetris (Game Boy)", "Mario Kart World (Recomp)") stays as it was
+                if titled_by_platform(g.platform()) && old.title().starts_with(g.title()) {
                     m.set("title", old.title());
                 }
                 result.push(m);
@@ -394,8 +428,13 @@ pub fn scan_roms(st: &AppState, db: &mut Db, accept: Accept) -> Scan {
     Scan { games: db.games.clone(), pending }
 }
 
-/// Games are known by their title, so a new RetroArch game whose title another game already has gets its
-/// console added: "Tetris (Game Boy)".
+/// RetroArch games and recomps, which get their console added to a title another game already has.
+fn titled_by_platform(platform: &str) -> bool {
+    platform == recomp::PLATFORM || retro::by_platform(platform).is_some()
+}
+
+/// Games are known by their title, so a new RetroArch game or recomp whose title another game already has gets
+/// its console added: "Tetris (Game Boy)", "Mario Kart World (Recomp)".
 fn unique_titles(games: &mut [Game], added: &HashSet<usize>) {
     let mut count: HashMap<String, usize> = HashMap::new();
     for g in games.iter() {
@@ -404,7 +443,7 @@ fn unique_titles(games: &mut [Game], added: &HashSet<usize>) {
     for i in added {
         let g = &mut games[*i];
         let (title, platform) = (g.title().to_string(), g.platform().to_string());
-        if count.get(&title.to_lowercase()).is_some_and(|n| *n > 1) && retro::by_platform(&platform).is_some() {
+        if count.get(&title.to_lowercase()).is_some_and(|n| *n > 1) && titled_by_platform(&platform) {
             g.set("title", format!("{title} ({platform})"));
         }
     }
@@ -444,6 +483,7 @@ pub fn emulator_name(executable: &str) -> String {
         "melonds" => "melonDS",
         "xemu" => "xemu",
         "xenia_canary" | "xenia" | "xenia_canary_mousehook" => "Xenia",
+        s if s.starts_with("recomplauncher") || s.starts_with("recomp-launcher") => "Recomp Launcher",
         _ => "",
     };
     if !known.is_empty() {
@@ -457,6 +497,11 @@ pub fn emulator_name(executable: &str) -> String {
 }
 
 fn emulator_paths(db: &Db, game: &Game) -> Vec<String> {
+    // A recomp runs through Recomp Launcher, or as its own program
+    if game.platform() == recomp::PLATFORM {
+        let launcher = recomp::launcher(&db.emulator("Recomp Launcher")).map(|p| p.to_string_lossy().into_owned());
+        return launcher.or_else(|| Some(game.str("recompProgram").to_string())).into_iter().filter(|p| !p.is_empty()).collect();
+    }
     let keys: Vec<&str> = match game.platform() {
         "Switch 2" => vec!["Switch 2 · Fritchii", "Switch 2 · Lichii"],
         p if retro::by_platform(p).is_some() => vec!["RetroArch"],
@@ -538,6 +583,47 @@ pub fn details(db: &Db, title: &str) -> Value {
     d
 }
 
+/// After a recomp starts through Recomp Launcher, its playtime is read again whenever the launcher saves its
+/// library (it does when the game closes), for up to 12 hours, so the game page and Recent stay current.
+fn follow_launcher_playtime(app: AppHandle, st: Arc<AppState>) {
+    static FOLLOWING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+    use std::sync::atomic::Ordering;
+    let Some(file) = recomp::library_file(&st.app_data) else { return };
+    if FOLLOWING.swap(true, Ordering::SeqCst) {
+        return;
+    }
+    let changed_at = move || fs::metadata(&file).and_then(|m| m.modified()).ok();
+    std::thread::spawn(move || {
+        let mut seen = changed_at();
+        let until = Instant::now() + std::time::Duration::from_secs(12 * 3600);
+        while Instant::now() < until {
+            std::thread::sleep(std::time::Duration::from_secs(15));
+            let now = changed_at();
+            if now == seen {
+                continue;
+            }
+            seen = now;
+            let mut db = st.db();
+            if import_playtime(&st, &mut db) {
+                st.write(&db);
+                for g in db.games.iter().filter(|g| g.platform() == recomp::PLATFORM) {
+                    let _ = app.emit("arcade:playtime", playtime_update(g, &db.recent));
+                }
+            }
+        }
+        FOLLOWING.store(false, Ordering::SeqCst);
+    });
+}
+
+/// What the page needs to show a game's new playtime.
+fn playtime_update(g: &Game, recent: &[String]) -> Value {
+    json!({
+        "title": g.title(), "hours": g.get("hours"), "seconds": g.get("playSeconds"),
+        "emulatorSeconds": g.num("emulatorSeconds"), "lastPlayed": g.get("lastPlayed"),
+        "sessions": g.get("sessions"), "recent": recent,
+    })
+}
+
 /// Starts the emulator, then waits for it on its own thread to add the session's playtime.
 pub fn launch(app: &AppHandle, st: &Arc<AppState>, title: &str, choice: Option<&str>) -> Result<Value, String> {
     let mut db = st.db();
@@ -547,40 +633,71 @@ pub fn launch(app: &AppHandle, st: &Arc<AppState>, title: &str, choice: Option<&
         other => return Err(format!("Game file could not be found:\n{}", other.unwrap_or("No game path saved"))),
     };
     let platform = game.platform().to_string();
-    let key = match platform.as_str() {
-        "Switch 2" if choice == Some("Lichii") => "Switch 2 · Lichii".to_string(),
-        "Switch 2" => "Switch 2 · Fritchii".to_string(),
-        p => p.to_string(),
-    };
-    // RetroArch consoles all run in RetroArch, each with its own core
-    let system = retro::by_platform(&platform);
-    let key = if system.is_some() { "RetroArch".to_string() } else { key };
-    let executable = db.emulator(&key);
-    if executable.is_empty() || !Path::new(&executable).exists() {
-        return Err(format!("Set a valid {key} executable in Settings first."));
-    }
-    let args = match platform.as_str() {
-        "Wii U" => vec!["-g".to_string(), path.clone()],
-        // -batch: PCSX2 closes with the game, so the session ends when the player stops playing
-        "PS2" => vec!["-batch".to_string(), "--".to_string(), path.clone()],
-        // --no-gui: RPCS3 boots straight into the game and closes with it. A disc folder boots from its EBOOT.BIN.
-        "PS3" => vec!["--no-gui".to_string(), ps3_eboot(Path::new(&path)).map(|e| e.to_string_lossy().into_owned()).unwrap_or_else(|| path.clone())],
-        "Xbox" => vec!["-dvd_path".to_string(), path.clone()],
-        _ if system.is_some() => {
-            let core = retro::core_path(&executable, &platform, &db.emulator(&format!("RetroArch core · {platform}")))?;
-            vec!["-L".to_string(), core, path.clone()]
-        }
-        "RetroArch" => {
-            let core = db.emulator("RetroArch core");
-            if core.is_empty() || !Path::new(&core).exists() {
-                return Err("Choose a RetroArch core DLL in Settings before launching this game.".into());
+    let mut env: Vec<(String, String)> = Vec::new();
+    let (executable, args, key) = if platform == recomp::PLATFORM {
+        let (id, program) = (game.str("recompId").to_string(), game.str("recompProgram").to_string());
+        // Through Recomp Launcher, as its own shortcuts do: it sets the recomp up, keeps it updated and times it.
+        // Arcade then follows the playtime it records instead of timing the session itself.
+        if let Some(launcher) = recomp::launcher(&db.emulator("Recomp Launcher")).filter(|_| recomp::launcher_has(&st.app_data, &id)) {
+            let mut command = Command::new(&launcher);
+            command.args(["--play", &id]).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
+            if let Some(dir) = launcher.parent() {
+                command.current_dir(dir);
             }
-            vec!["-L".to_string(), core, path.clone()]
+            let mut child = command.spawn().map_err(|e| format!("Could not start Recomp Launcher: {e}"))?;
+            std::thread::spawn(move || {
+                let _ = child.wait();
+            });
+            if let Some(g) = db.game_mut(title) {
+                g.set("lastPlayed", iso_now());
+            }
+            db.bump_recent(title);
+            st.write(&db);
+            drop(db);
+            follow_launcher_playtime(app.clone(), st.clone());
+            return Ok(json!({ "started": true, "emulator": "Recomp Launcher" }));
         }
-        _ => vec![path.clone()],
+        // Without the launcher: the recomp's own program, timed like an emulator
+        let d = recomp::direct(Path::new(&path), Some(Path::new(&program)).filter(|p| !p.as_os_str().is_empty()))?;
+        env = d.env;
+        (d.program.to_string_lossy().into_owned(), d.args, recomp::PLATFORM.to_string())
+    } else {
+        let key = match platform.as_str() {
+            "Switch 2" if choice == Some("Lichii") => "Switch 2 · Lichii".to_string(),
+            "Switch 2" => "Switch 2 · Fritchii".to_string(),
+            p => p.to_string(),
+        };
+        // RetroArch consoles all run in RetroArch, each with its own core
+        let system = retro::by_platform(&platform);
+        let key = if system.is_some() { "RetroArch".to_string() } else { key };
+        let executable = db.emulator(&key);
+        if executable.is_empty() || !Path::new(&executable).exists() {
+            return Err(format!("Set a valid {key} executable in Settings first."));
+        }
+        let args = match platform.as_str() {
+            "Wii U" => vec!["-g".to_string(), path.clone()],
+            // -batch: PCSX2 closes with the game, so the session ends when the player stops playing
+            "PS2" => vec!["-batch".to_string(), "--".to_string(), path.clone()],
+            // --no-gui: RPCS3 boots straight into the game and closes with it. A disc folder boots from its EBOOT.BIN.
+            "PS3" => vec!["--no-gui".to_string(), ps3_eboot(Path::new(&path)).map(|e| e.to_string_lossy().into_owned()).unwrap_or_else(|| path.clone())],
+            "Xbox" => vec!["-dvd_path".to_string(), path.clone()],
+            _ if system.is_some() => {
+                let core = retro::core_path(&executable, &platform, &db.emulator(&format!("RetroArch core · {platform}")))?;
+                vec!["-L".to_string(), core, path.clone()]
+            }
+            "RetroArch" => {
+                let core = db.emulator("RetroArch core");
+                if core.is_empty() || !Path::new(&core).exists() {
+                    return Err("Choose a RetroArch core DLL in Settings before launching this game.".into());
+                }
+                vec!["-L".to_string(), core, path.clone()]
+            }
+            _ => vec![path.clone()],
+        };
+        (executable, args, key)
     };
     let mut command = Command::new(&executable);
-    command.args(&args).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
+    command.args(&args).envs(env).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
     if let Some(dir) = Path::new(&executable).parent() {
         command.current_dir(dir);
     }
@@ -621,13 +738,7 @@ pub fn launch(app: &AppHandle, st: &Arc<AppState>, title: &str, choice: Option<&
             db.bump_recent(&game_title);
             import_playtime(&st, &mut db);
             st.write(&db);
-            let g = &db.games[i];
-            let update = json!({
-                "title": g.title(), "hours": g.get("hours"), "seconds": g.get("playSeconds"),
-                "emulatorSeconds": g.num("emulatorSeconds"), "lastPlayed": g.get("lastPlayed"),
-                "sessions": g.get("sessions"), "recent": db.recent,
-            });
-            let _ = app.emit("arcade:playtime", update);
+            let _ = app.emit("arcade:playtime", playtime_update(&db.games[i], &db.recent));
         }
         drop(db);
         // If the window was closed while the game ran, Arcade stayed open only to save this.
@@ -736,11 +847,16 @@ pub fn delete_game(st: &AppState, title: &str, delete_files: bool, hwnd: isize) 
 /// without, they're remembered as removed so scans skip them. Returns how many removed games are remembered.
 pub fn delete_games(st: &AppState, titles: &[String], delete_files: bool, hwnd: isize) -> Result<usize, String> {
     let wanted: HashSet<&str> = titles.iter().map(String::as_str).collect();
-    let (paths, root) = {
+    let (paths, root, recomps) = {
         let db = st.db();
-        let paths: Vec<PathBuf> = db.games.iter().filter(|g| wanted.contains(g.title())).filter_map(|g| g.path().map(PathBuf::from)).collect();
-        (paths, PathBuf::from(db.rom_root()))
+        let picked = || db.games.iter().filter(|g| wanted.contains(g.title()));
+        let paths: Vec<PathBuf> = picked().filter_map(|g| g.path().map(PathBuf::from)).collect();
+        (paths, PathBuf::from(db.rom_root()), picked().any(|g| g.platform() == recomp::PLATFORM))
     };
+    // A recomp's folder holds its saves, and Recomp Launcher keeps track of its files
+    if delete_files && recomps {
+        return Err("Recomps are uninstalled in Recomp Launcher, which also takes care of their saves. Untick deleting the files to only take them out of Arcade.".into());
+    }
     if !delete_files {
         let mut db = st.db();
         let mut list = removed_paths(&db);

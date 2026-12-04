@@ -1,0 +1,264 @@
+//! Recomps: PC versions of console games rebuilt from the game's own code (static recompilations), installed and
+//! kept up to date by Recomp Launcher (recomplauncher.com). Arcade lists them as the "Recomp" console and starts
+//! them through the launcher, as the launcher's own shortcuts do (`recomplauncher --play <id>`), so the launcher
+//! still prepares, updates and times them. Everything here only reads the launcher's files.
+//!  - The launcher's library.json: each installed recomp's folder, program, playtime and the dump it was built from.
+//!  - Its catalog cache (cache/pc-catalog.json): the original game's name and IGDB id, for the title and art.
+//!  - recomplauncher.json in a recomp's folder: how to start it, for recomps the launcher doesn't list.
+use crate::text::re;
+use serde_json::Value;
+use std::collections::HashMap;
+use std::fs;
+use std::path::{Path, PathBuf};
+
+pub const PLATFORM: &str = "Recomp";
+/// The launcher's app ID, the name of its data folder.
+const APP_ID: &str = "com.recomplauncher.app";
+const MANIFEST: &str = "recomplauncher.json";
+
+/// One installed recomp.
+pub struct Recomp {
+    /// The launcher's ID for it (its folder name when the launcher doesn't list it)
+    pub id: String,
+    pub dir: PathBuf,
+    /// The original game's name, from the launcher's catalog
+    pub game: Option<String>,
+    /// The recomp's own name, without "Recomp" ("MKW Recomp" -> "MKW")
+    pub label: String,
+    /// The dump it was built from, whose name names the game ("Mario Kart World + Update 1.8.0.nup")
+    pub source: Option<PathBuf>,
+    pub igdb: Option<i64>,
+    pub version: String,
+    /// The program the launcher runs, for starting it without the launcher
+    pub program: Option<PathBuf>,
+}
+
+fn read_json(file: &Path) -> Option<Value> {
+    serde_json::from_str(fs::read_to_string(file).ok()?.trim_start_matches('\u{feff}')).ok()
+}
+/// A folder as a comparison key: the same whichever slashes or letter case it was written with.
+fn dir_key(p: &Path) -> String {
+    std::path::absolute(p).unwrap_or_else(|_| p.to_path_buf()).to_string_lossy().replace('\\', "/").trim_end_matches('/').to_lowercase()
+}
+
+/// The launcher's library.json: in its app data folder (Windows: %APPDATA%; Linux: ~/.local/share or ~/.config).
+pub fn library_file(app_data: &Path) -> Option<PathBuf> {
+    [Some(app_data.join(APP_ID))]
+        .into_iter()
+        .chain(crate::playtime::linux_dirs("config", APP_ID, ""))
+        .flatten()
+        .map(|d| d.join("library.json"))
+        .find(|f| f.is_file())
+}
+/// The installed recomps the launcher lists, by ID.
+fn installed(app_data: &Path) -> (Option<PathBuf>, serde_json::Map<String, Value>) {
+    let file = library_file(app_data);
+    let mut library = file.as_deref().and_then(read_json).unwrap_or_default();
+    let list = library.get_mut("installed").and_then(Value::as_object_mut).map(std::mem::take).unwrap_or_default();
+    (file, list)
+}
+
+/// The original game's name and IGDB id for each recomp in the launcher's catalog, by ID and by repository.
+fn catalog(launcher_dir: &Path) -> HashMap<String, (Option<String>, Option<i64>)> {
+    let mut out = HashMap::new();
+    let Some(catalog) = read_json(&launcher_dir.join("cache").join("pc-catalog.json")) else { return out };
+    for app in catalog["apps"].as_array().into_iter().flatten() {
+        let name = app["game"].as_str().or_else(|| app["about"]["name"].as_str()).filter(|n| !n.is_empty()).map(String::from);
+        let entry = (name, app["about"]["igdb"].as_i64());
+        for key in [app["id"].as_str(), app["repo"].as_str()].into_iter().flatten() {
+            out.insert(key.to_lowercase(), entry.clone());
+        }
+    }
+    out
+}
+
+re!(RECOMP_WORDS, r"(?i)[\s:-]*\b(recompiled|recompilation|recomp|pc port|native port|pc)\b");
+fn label(name: &str) -> String {
+    let t = RECOMP_WORDS.replace_all(name, "");
+    let t = t.trim().trim_matches(['-', ':', '_']).trim();
+    // A repository or folder name ("super-odyssey") reads as words
+    if t.contains(char::is_whitespace) || !t.contains(['-', '_']) {
+        return t.to_string();
+    }
+    let capital = |w: &str| {
+        let mut c = w.chars();
+        c.next().map(|f| f.to_uppercase().collect::<String>() + c.as_str()).unwrap_or_default()
+    };
+    t.split(['-', '_']).filter(|w| !w.is_empty()).map(capital).collect::<Vec<_>>().join(" ")
+}
+
+/// Every installed recomp: those Recomp Launcher lists, then folders in the ROM folder with a recomplauncher.json
+/// that it doesn't.
+pub fn find(root: &Path, app_data: &Path) -> Vec<Recomp> {
+    let mut out: Vec<Recomp> = Vec::new();
+    let (file, list) = installed(app_data);
+    let known = file.as_deref().and_then(Path::parent).map(catalog).unwrap_or_default();
+    for (id, r) in &list {
+        let Some(dir) = r["path"].as_str().map(PathBuf::from).filter(|d| d.is_dir()) else { continue };
+        let manifest = read_json(&dir.join(MANIFEST)).unwrap_or_default();
+        let repo = r["repo"].as_str().unwrap_or("").to_lowercase();
+        let (game, igdb) = known.get(&id.to_lowercase()).or_else(|| known.get(&repo)).cloned().unwrap_or_default();
+        let name = manifest["name"].as_str().or(r["name"].as_str()).unwrap_or(id);
+        let program = r["exe"].as_str().filter(|e| !e.is_empty()).map(|e| dir.join(e)); // join keeps an absolute path as it is
+        out.push(Recomp {
+            id: id.clone(),
+            game,
+            label: label(name),
+            source: r["setup_inputs"]["game"].as_str().map(PathBuf::from),
+            igdb,
+            version: r["version"].as_str().unwrap_or("").to_string(),
+            program,
+            dir,
+        });
+    }
+    if root.as_os_str().is_empty() {
+        return out;
+    }
+    let listed: Vec<String> = out.iter().map(|r| dir_key(&r.dir)).collect();
+    let mut dirs: Vec<PathBuf> = fs::read_dir(root).into_iter().flatten().flatten().map(|e| e.path()).filter(|d| d.join(MANIFEST).is_file()).collect();
+    dirs.sort();
+    for dir in dirs {
+        if listed.contains(&dir_key(&dir)) {
+            continue;
+        }
+        let manifest = read_json(&dir.join(MANIFEST)).unwrap_or_default();
+        let folder = dir.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+        let repo_name = manifest["repo"].as_str().and_then(|r| r.rsplit('/').next()).map(String::from);
+        let name = manifest["name"].as_str().map(String::from).or(repo_name).unwrap_or_else(|| folder.clone());
+        out.push(Recomp { id: folder, game: None, label: label(&name), source: None, igdb: None, version: String::new(), program: None, dir });
+    }
+    out
+}
+
+/// The playtime the launcher recorded for each recomp, by ID: (seconds, last played as Unix seconds).
+pub fn playtime(app_data: &Path) -> HashMap<String, (u64, u64)> {
+    installed(app_data)
+        .1
+        .into_iter()
+        .map(|(id, r)| (id, (r["played_secs"].as_u64().unwrap_or(0), r["last_played"].as_u64().unwrap_or(0))))
+        .collect()
+}
+
+/// Where Recomp Launcher is: the path set in Settings, else where it's usually installed.
+pub fn launcher(setting: &str) -> Option<PathBuf> {
+    let mut candidates: Vec<PathBuf> = vec![PathBuf::from(setting)].into_iter().filter(|_| !setting.is_empty()).collect();
+    if cfg!(windows) {
+        if let Some(local) = std::env::var_os("LOCALAPPDATA") {
+            candidates.push(PathBuf::from(local).join("RecompLauncher").join("recomplauncher.exe"));
+        }
+    } else {
+        let home = std::env::var_os("HOME").map(PathBuf::from);
+        // Installed programs on the PATH, and AppImages kept in ~/Applications or the home folder
+        let path_dirs: Vec<PathBuf> = std::env::var_os("PATH").map(|p| std::env::split_paths(&p).collect()).unwrap_or_default();
+        candidates.extend(path_dirs.iter().map(|d| d.join("recomplauncher")));
+        for dir in [home.as_ref().map(|h| h.join("Applications")), home.clone(), home.as_ref().map(|h| h.join("Downloads"))].into_iter().flatten() {
+            let mut images: Vec<PathBuf> = fs::read_dir(&dir)
+                .into_iter()
+                .flatten()
+                .flatten()
+                .map(|e| e.path())
+                .filter(|p| {
+                    let n = p.file_name().map(|n| n.to_string_lossy().to_lowercase().replace(['-', '_', ' ', '.'], "")).unwrap_or_default();
+                    n.starts_with("recomplauncher") && n.ends_with("appimage")
+                })
+                .collect();
+            images.sort();
+            candidates.extend(images.into_iter().rev()); // the newest version's name sorts last
+        }
+        candidates.extend(["/opt/RecompLauncher/recomplauncher", "/usr/bin/recomplauncher"].map(PathBuf::from));
+    }
+    candidates.into_iter().find(|p| p.is_file())
+}
+
+/// True when Recomp Launcher lists this recomp, so it can start it.
+pub fn launcher_has(app_data: &Path, id: &str) -> bool {
+    !id.is_empty() && installed(app_data).1.contains_key(id)
+}
+
+/// How to start a recomp without the launcher: its program for this system, with the arguments and settings its
+/// recomplauncher.json gives, when they only need the recomp's own folders.
+pub struct Direct {
+    pub program: PathBuf,
+    pub args: Vec<String>,
+    pub env: Vec<(String, String)>,
+}
+fn runs_here(file: &Path) -> bool {
+    let ext = file.extension().map(|e| e.to_string_lossy().to_lowercase()).unwrap_or_default();
+    let windows = matches!(ext.as_str(), "exe" | "bat" | "cmd");
+    file.is_file() && if cfg!(windows) { windows } else { !windows && ext != "app" && ext != "dll" }
+}
+pub fn direct(dir: &Path, program: Option<&Path>) -> Result<Direct, String> {
+    const NEEDS_LAUNCHER: &str = "Arcade starts this recomp through Recomp Launcher. Install it from recomplauncher.com, or set where it is in Settings.";
+    let manifest = read_json(&dir.join(MANIFEST)).unwrap_or_default();
+    let start = &manifest["start"];
+    let listed: Vec<PathBuf> = match &start["program"] {
+        Value::String(p) => vec![dir.join(p)],
+        Value::Array(list) => list.iter().filter_map(Value::as_str).map(|p| dir.join(p)).collect(),
+        _ => Vec::new(),
+    };
+    let program = listed.into_iter().chain(program.map(Path::to_path_buf)).find(|p| runs_here(p)).ok_or(NEEDS_LAUNCHER)?;
+    let fill = |text: &str| -> Result<String, String> {
+        let out = text.replace("{install}", &dir.to_string_lossy()).replace("{data}", &dir.join("recompdata").to_string_lossy());
+        // Other places ({config}, {local}, the game dump...) are the launcher's to fill in
+        if out.contains('{') { Err(NEEDS_LAUNCHER.to_string()) } else { Ok(out) }
+    };
+    let args = start["args"].as_array().into_iter().flatten().filter_map(Value::as_str).map(fill).collect::<Result<Vec<_>, _>>()?;
+    let mut env = Vec::new();
+    for (key, value) in start["env"].as_object().into_iter().flatten() {
+        if let Some(v) = value.as_str() {
+            env.push((key.clone(), fill(v)?));
+        }
+    }
+    Ok(Direct { program, args, env })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn labels() {
+        assert_eq!(label("MKW Recomp"), "MKW");
+        assert_eq!(label("Mario Kart World Recompiled"), "Mario Kart World");
+        assert_eq!(label("Super Odyssey PC Recomp"), "Super Odyssey");
+        assert_eq!(label("Savage Wind"), "Savage Wind");
+        assert_eq!(label("super-odyssey-pc-recomp"), "Super Odyssey");
+    }
+
+    #[test]
+    fn finds_recomps() {
+        let base = std::env::temp_dir().join(format!("arcade-recomp-{}", std::process::id()));
+        let (app_data, roms) = (base.join("appdata"), base.join("roms"));
+        let launcher = app_data.join(APP_ID);
+        let (listed, loose) = (roms.join("mkw-recomp"), roms.join("odyssey"));
+        for d in [launcher.join("cache"), listed.clone(), loose.clone(), roms.join("switch")] {
+            fs::create_dir_all(d).unwrap();
+        }
+        let library = serde_json::json!({ "installed": { "mkw-recomp": {
+            "name": "MKW Recomp", "repo": "a/mkw-recomp", "path": listed, "exe": "mkw.exe", "version": "0.1.22",
+            "played_secs": 294, "last_played": 1796166450u64, "setup_inputs": { "game": "E:\\roms\\Mario Kart World + Update 1.8.0.nup" },
+        } } });
+        fs::write(launcher.join("library.json"), library.to_string()).unwrap();
+        fs::write(launcher.join("cache").join("pc-catalog.json"), r#"{"apps":[{"id":"mkw-recomp","repo":"a/mkw-recomp","game":"Mario Kart World","about":{"igdb":338067}}]}"#).unwrap();
+        fs::write(loose.join(MANIFEST), r#"{"name":"Super Odyssey PC Recomp","start":{"program":["Odyssey.exe","Odyssey.AppImage"],"args":["--play","{data}/x"],"env":{"A":"1"}}}"#).unwrap();
+
+        let found = find(&roms, &app_data);
+        assert_eq!(found.len(), 2);
+        assert_eq!((found[0].id.as_str(), found[0].game.as_deref(), found[0].igdb, found[0].version.as_str()), ("mkw-recomp", Some("Mario Kart World"), Some(338067), "0.1.22"));
+        assert_eq!((found[1].id.as_str(), found[1].label.as_str(), found[1].game.as_deref()), ("odyssey", "Super Odyssey", None));
+        assert_eq!(playtime(&app_data)["mkw-recomp"], (294, 1796166450));
+        assert!(launcher_has(&app_data, "mkw-recomp") && !launcher_has(&app_data, "odyssey"));
+
+        // Without the launcher: the program for this system, with the manifest's arguments filled in
+        assert!(direct(&loose, None).is_err());
+        let program = if cfg!(windows) { "Odyssey.exe" } else { "Odyssey.AppImage" };
+        fs::write(loose.join(program), "").unwrap();
+        let d = direct(&loose, None).unwrap();
+        assert_eq!(d.program, loose.join(program));
+        assert_eq!(d.args, vec!["--play".to_string(), format!("{}/x", loose.join("recompdata").display())]);
+        assert_eq!(d.env, vec![("A".to_string(), "1".to_string())]);
+        fs::write(loose.join(MANIFEST), r#"{"start":{"program":"Odyssey.exe","args":["--profile","{config}/x"]}}"#).unwrap();
+        assert!(direct(&loose, Some(&loose.join(program))).is_err());
+        let _ = fs::remove_dir_all(&base);
+    }
+}

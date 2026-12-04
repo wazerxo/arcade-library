@@ -14,6 +14,7 @@ mod manuals;
 mod media;
 mod migrate;
 mod playtime;
+mod recomp;
 mod retro;
 mod secrets;
 mod sgdb;
@@ -237,7 +238,7 @@ async fn scan_add(st: St<'_>, add: Vec<String>, skip: Vec<String>) -> Res<Value>
 /// Every game in the ROM folders that isn't in the library, skipped ones included, to pick from by hand.
 #[tauri::command]
 async fn scan_choices(st: St<'_>) -> Res<Value> {
-    blocking(&st, |st| choices(library::not_in_library(&st.db()))).await
+    blocking(&st, |st| choices(library::not_in_library(&st.db(), &st.app_data))).await
 }
 
 /// Which of these files or folders exist (Settings marks emulators that aren't found).

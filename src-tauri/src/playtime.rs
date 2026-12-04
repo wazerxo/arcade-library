@@ -395,6 +395,13 @@ pub fn collect(app_data: &Path, documents: Option<&Path>, emulators: &Map<String
         sources.push((&["RetroArch"], read_retroarch(&retroarch_log_dir(&dir))));
     }
 
+    // Recomp Launcher times every recomp it starts
+    let recomps: Records = crate::recomp::playtime(app_data)
+        .into_iter()
+        .map(|(id, (seconds, last))| (format!("recomp:{id}"), Rec { seconds: seconds as f64, last_played: (last > 0).then(|| iso_from_secs(last as f64)).flatten() }))
+        .collect();
+    sources.push((&[crate::recomp::PLATFORM], recomps));
+
     let mut by_platform: HashMap<&'static str, Records> = HashMap::new();
     for (platforms, records) in sources {
         for &platform in platforms {
@@ -420,6 +427,7 @@ fn find_record(records: &Records, game: &Game) -> Option<Rec> {
     let key = match game.platform() {
         "PS3" => path_record_key(path),
         "RetroArch" => format!("file:{}", Path::new(path).file_stem()?.to_string_lossy().to_lowercase()),
+        crate::recomp::PLATFORM => format!("recomp:{}", game.str("recompId")),
         _ => return None,
     };
     records.get(&key).cloned()
