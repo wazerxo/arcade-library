@@ -143,6 +143,22 @@ fn file_deleted(path: &Path) -> bool {
     !path.exists() && path.parent().is_some_and(|dir| !dir.as_os_str().is_empty() && dir.is_dir())
 }
 
+/// An unpacked Wii U update or DLC folder: its meta.xml (or folder name) gives a title ID of type 0005000E or 0005000C.
+fn wiiu_addon(dir: &Path) -> bool {
+    re!(META_TYPE, r"(?i)<title_id[^>]*>\s*0005000([ec])[0-9a-f]{8}\s*<");
+    re!(NAME_TYPE, r"(?i)\[0005000[ec][0-9a-f]{8}\]");
+    let name = dir.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+    NAME_TYPE.is_match(&name) || fs::read_to_string(dir.join("meta").join("meta.xml")).is_ok_and(|xml| META_TYPE.is_match(&xml))
+}
+/// A Switch update or DLC file: tagged "(Update)" / "(DLC)", or with a bracketed title ID that isn't a base
+/// game's (a base game's ends in 000; its update ends in 800, its DLC in 001 and up).
+fn switch_addon(file: &Path) -> bool {
+    re!(TAGGED, r"(?i)\((update|dlc)\)|\[(update|dlc)\]");
+    re!(TITLE_ID, r"\[(0100[0-9A-Fa-f]{12})\]");
+    let name = file.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+    TAGGED.is_match(&name) || TITLE_ID.captures(&name).is_some_and(|c| !c[1].ends_with("000"))
+}
+
 /// Every game in the ROM folders, except those removed from the library with their files kept.
 fn find_games(db: &Db, app_data: &Path) -> Vec<Game> {
     let root = PathBuf::from(db.rom_root());
@@ -173,9 +189,11 @@ fn find_games(db: &Db, app_data: &Path) -> Vec<Game> {
                 let has_rpx = fs::read_dir(game_dir.join("code"))
                     .map(|rd| rd.flatten().any(|f| f.file_name().to_string_lossy().to_lowercase().ends_with(".rpx")))
                     .unwrap_or(false);
-                if has_rpx {
-                    let title = BRACKETS.replace_all(&dir.file_name().to_string_lossy(), "").trim().to_string();
-                    found.push(new_game(title, platform, &game_dir));
+                // An unpacked update (title 0005000E…) or DLC (0005000C…) has code too, but isn't a game
+                if has_rpx && !wiiu_addon(&game_dir) {
+                    let name = dir.file_name().to_string_lossy().into_owned();
+                    let title = BRACKETS.replace_all(&name, "").trim().to_string();
+                    found.push(new_game(if title.is_empty() { name } else { title }, platform, &game_dir));
                 }
             }
             // and on to the walk below for .wud and .wux disc images
@@ -214,6 +232,10 @@ fn find_games(db: &Db, app_data: &Path) -> Vec<Game> {
                 if let Some(dir) = file.parent().filter(|d| *d != base) {
                     found.push(new_game(clean_dir(dir), platform, file));
                 }
+                return;
+            }
+            // A Switch update or DLC file next to the games (addons.rs counts them on the game's page)
+            if platform == "Switch" && switch_addon(file) {
                 return;
             }
             let title = clean_title(file);
@@ -353,15 +375,20 @@ fn scan_retro(root: &Path, retroarch: &str) -> Vec<Game> {
             let file_name = file.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
             let lower = file_name.to_lowercase();
             let named = names.get(&lower).or_else(|| if system.arcade { arcade_names.get(&lower) } else { None });
+            // RetroArch's databases list arcade sets as .zip; a .7z set has the same name
+            let zip = format!("{}.zip", lower.strip_suffix(ext.as_str()).unwrap_or(&lower));
+            let from_db = db_names.iter().find_map(|m| m.get(&lower).or_else(|| m.get(&zip)));
             let title = match named {
                 Some(n) => n.clone(),
-                None => db_names.iter().find_map(|m| m.get(&lower)).map(|n| clean_name(n)).unwrap_or_else(|| clean_title(file)),
+                None => from_db.map(|n| clean_name(n)).unwrap_or_else(|| clean_title(file)),
             };
             if title.is_empty() || SKIP_TITLE.is_match(&title) {
                 return;
             }
-            // A playlist of a game's discs is the copy to keep
-            let score = retro::copy_score(&file_name) + if ext == ".m3u" { 100 } else { 0 };
+            // A playlist of a game's discs is the copy to keep. Arcade sets are judged by their full name
+            // ("Commando (World)" beats "Commando (bootleg)"), as their file names (commando.zip, commandb.zip) say nothing.
+            let full = named.or(from_db).map(|n| format!("{n} {file_name}")).unwrap_or_else(|| file_name.clone());
+            let score = retro::copy_score(&full) + if ext == ".m3u" { 100 } else { 0 };
             let key = title.to_lowercase();
             if best.get(&key).is_none_or(|(s, _, _)| score > *s) {
                 best.insert(key, (score, file.to_path_buf(), title));
@@ -396,6 +423,12 @@ pub fn skip_paths(db: &mut Db, paths: &[String]) {
     let mut all = skipped_paths(db);
     all.extend(paths.iter().map(|p| path_key(p)));
     let mut list: Vec<String> = all.into_iter().collect();
+    list.sort();
+    db.extra.insert("skippedGames".into(), json!(list));
+}
+pub fn unskip_paths(db: &mut Db, paths: &[String]) {
+    let gone = key_set(paths);
+    let mut list: Vec<String> = skipped_paths(db).into_iter().filter(|p| !gone.contains(p)).collect();
     list.sort();
     db.extra.insert("skippedGames".into(), json!(list));
 }
@@ -457,7 +490,8 @@ pub fn scan_roms(st: &AppState, db: &mut Db, accept: Accept) -> Scan {
     // Keep games added by hand which are not in the scanned ROM folders, unless their file was deleted, or it's
     // a recomp's folder now part of its console game.
     let mut found_keys: HashSet<String> = found.iter().map(key_of).collect();
-    found_keys.extend(found.iter().flat_map(recomp_dirs).map(|d| path_key(&d)));
+    // Only recomps of games kept: one whose console game is waiting to be picked (or wasn't picked) stays a game of its own
+    found_keys.extend(result.iter().flat_map(recomp_dirs).map(|d| path_key(&d)));
     for old in &db.games {
         if old.path().is_none_or(|p| !found_keys.contains(&path_key(p)) && !file_deleted(Path::new(p))) {
             result.push(old.clone());
@@ -696,6 +730,9 @@ fn playtime_update(g: &Game, recent: &[String]) -> Value {
 
 /// Starts the emulator, then waits for it on its own thread to add the session's playtime.
 pub fn launch(app: &AppHandle, st: &Arc<AppState>, title: &str, choice: Option<&str>) -> Result<Value, String> {
+    if st.updating.load(std::sync::atomic::Ordering::SeqCst) {
+        return Err("Arcade is installing an update and will restart in a moment. Start the game after that.".into());
+    }
     let mut db = st.db();
     let game = db.game(title).ok_or("Game not found in library.")?;
     let platform = game.platform().to_string();
@@ -852,23 +889,37 @@ pub fn delete_targets(path: &Path, root: &Path) -> Result<Vec<PathBuf>, String> 
         return Ok(vec![dir]);
     }
     let mut out = vec![path.to_path_buf()];
-    if ext_of(path) == ".cue" {
-        let dir = path.parent().unwrap_or(Path::new(""));
-        for line in fs::read_to_string(path).unwrap_or_default().lines() {
-            let line = line.trim();
-            if !line.to_uppercase().starts_with("FILE ") {
-                continue;
-            }
-            let rest = line[5..].trim();
-            let file = if let Some(q) = rest.strip_prefix('"') { q.split('"').next().unwrap_or("") } else { rest.split_whitespace().next().unwrap_or("") };
-            let bin = dir.join(file);
-            // Only a plain file name next to the .cue
-            if !file.is_empty() && Path::new(file).file_name() == Some(std::ffi::OsStr::new(file)) && bin.is_file() && !out.contains(&bin) {
-                out.push(bin);
+    disc_files(path, &mut out);
+    Ok(out)
+}
+
+/// The files a .cue lists (its .bin tracks) or a .m3u playlist lists (its discs, and their tracks), added to
+/// `out`. Only plain file names next to the list itself, so nothing outside the game's folder is ever reached.
+fn disc_files(list: &Path, out: &mut Vec<PathBuf>) {
+    let ext = ext_of(list);
+    if ext != ".cue" && ext != ".m3u" {
+        return;
+    }
+    let dir = list.parent().unwrap_or(Path::new(""));
+    let text = fs::read_to_string(list).unwrap_or_default();
+    for line in text.trim_start_matches('\u{feff}').lines() {
+        let line = line.trim();
+        let file = if ext == ".m3u" {
+            if line.starts_with('#') { continue }
+            line
+        } else {
+            // FILE "Game (Track 1).bin" BINARY
+            let Some(rest) = line.get(..5).filter(|f| f[..4].eq_ignore_ascii_case("FILE") && f[4..].trim().is_empty()).map(|_| line[5..].trim()) else { continue };
+            if let Some(q) = rest.strip_prefix('"') { q.split('"').next().unwrap_or("") } else { rest.split_whitespace().next().unwrap_or("") }
+        };
+        let found = dir.join(file);
+        if !file.is_empty() && Path::new(file).file_name() == Some(std::ffi::OsStr::new(file)) && found.is_file() && !out.contains(&found) {
+            out.push(found.clone());
+            if ext == ".m3u" {
+                disc_files(&found, out); // a disc's .cue and its tracks (a playlist inside a playlist is left alone)
             }
         }
     }
-    Ok(out)
 }
 
 /// Sends files and folders to the Recycle Bin. Windows asks first when one is too big for it.
@@ -1035,6 +1086,15 @@ mod tests {
         fs::write(ps2.join("Solo.iso"), b"x").unwrap();
         assert_eq!(delete_targets(&ps2.join("Game.cue"), &root).unwrap(), vec![ps2.join("Game.cue"), ps2.join("Game (Track 1).bin")]);
         assert_eq!(delete_targets(&ps2.join("Solo.iso"), &root).unwrap(), vec![ps2.join("Solo.iso")]);
+        // A .cue saved with a byte-order mark and a tab, and a playlist with its discs
+        fs::write(ps2.join("Bom.cue"), "\u{feff}FILE\t\"Bom.bin\" BINARY\r\n").unwrap();
+        fs::write(ps2.join("Bom.bin"), b"x").unwrap();
+        assert_eq!(delete_targets(&ps2.join("Bom.cue"), &root).unwrap(), vec![ps2.join("Bom.cue"), ps2.join("Bom.bin")]);
+        fs::write(ps2.join("Multi.m3u"), "#EXTM3U\nGame.cue\nSolo.iso\n../x.iso\n").unwrap();
+        assert_eq!(
+            delete_targets(&ps2.join("Multi.m3u"), &root).unwrap(),
+            vec![ps2.join("Multi.m3u"), ps2.join("Game.cue"), ps2.join("Game (Track 1).bin"), ps2.join("Solo.iso")]
+        );
         assert_eq!(delete_targets(&wiiu, &root).unwrap(), vec![wiiu.clone()]);
         // A console's own folder, or a folder outside the ROM folder, is never removed.
         assert!(delete_targets(&ps2, &root).is_err());

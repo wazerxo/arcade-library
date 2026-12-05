@@ -50,7 +50,8 @@ pub fn ps2_serial(path: &Path) -> Option<String> {
         if name.starts_with("SYSTEM.CNF") {
             let (start, size) = (u32le(&dir, i + 2)?, u32le(&dir, i + 10)?);
             let text = String::from_utf8_lossy(&read_at(&mut f, start * SECTOR, size.min(4096) as usize)?).into_owned();
-            crate::text::re!(BOOT2, r"(?i)BOOT2\s*=\s*cdrom0:\\?([A-Z]{4})_(\d{3})\.(\d{2})");
+            // The program may sit in a folder (cdrom0:\BIN\SLUS_...) or follow a doubled backslash
+            crate::text::re!(BOOT2, r"(?i)BOOT2\s*=\s*cdrom0:[\\/]*(?:[^\\/;\r\n]*[\\/]+)*([A-Z]{4})_(\d{3})\.(\d{2})");
             let c = BOOT2.captures(&text)?;
             return Some(format!("{}-{}{}", c[1].to_uppercase(), &c[2], &c[3]));
         }

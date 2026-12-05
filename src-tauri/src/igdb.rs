@@ -262,8 +262,16 @@ async fn apply(st: &AppState, title: &str, row: &Value) -> Result<Option<Value>,
     let Some(game) = db.game_mut(title) else { return Ok(None) };
     if let Some(cover) = cover {
         game.set("cover", cover);
-    } else if !game.flag("cover") {
-        game.set("cover", "");
+    } else {
+        // This entry has no cover. One left by another IGDB entry (media/<its id>/, a wrong match) goes; a cover
+        // the game had of its own stays.
+        let old = media::path_for(&st.media_dir, game.str("cover"));
+        let other_entry = old.as_deref().and_then(std::path::Path::parent).is_some_and(|d| {
+            d.parent() == Some(st.media_dir.as_path()) && d.file_name().is_some_and(|n| n.to_string_lossy().bytes().all(|b| b.is_ascii_digit()))
+        });
+        if !game.flag("cover") || other_entry {
+            game.set("cover", "");
+        }
     }
     if game.str("heroSource") != "SteamGridDB" {
         game.set("hero", "");
@@ -307,6 +315,11 @@ pub async fn fetch_all(st: &AppState, only_missing: bool, only: Option<&std::col
     for (i, (title, platform, known)) in todo.iter().enumerate() {
         hooks.wait_while_paused().await;
         hooks.progress(json!({ "done": i, "total": todo.len(), "title": title, "phase": "info", "updated": matched }));
+        // Matched by hand since the list was made (or gone from the library): left as it is
+        let matched_now = |st: &AppState| st.db().game(title).is_none_or(|g| only_missing && g.get("info").is_some_and(|i| crate::db::truthy(&i["igdbId"])));
+        if matched_now(st) {
+            continue;
+        }
         let outcome: Result<Option<Option<Value>>, String> = async {
             // A recomp: Recomp Launcher's catalog names the game's IGDB entry; its title may end in " (Recomp)"
             if let Some(id) = known {

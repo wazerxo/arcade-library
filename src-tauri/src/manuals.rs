@@ -141,7 +141,9 @@ fn score(name: &str, platform: &str, title: &str, language: &str, collections: &
     if in_manuals {
         s += 0.2;
     }
-    if platform_words(platform).iter().any(|w| lower.contains(w)) {
+    // Whole words only: "ds" isn't in "legends", "hac" isn't in "hack"
+    let padded = format!(" {} ", text::norm(title));
+    if platform_words(platform).iter().any(|w| padded.contains(&format!(" {w} "))) {
         s += 0.15;
     }
     let lang = language.to_lowercase();
@@ -291,7 +293,11 @@ pub async fn download(st: &Arc<AppState>, app: &tauri::AppHandle, title: &str, i
     if id.is_empty() || id.len() > 200 || id.contains(['/', '\\']) {
         return Err("That manual could not be found.".into());
     }
-    st.db().game(title).ok_or("Game not found in library.")?;
+    // Which download is the game's newest: one that finishes after the manual was removed, or after another
+    // manual was picked, doesn't put its manual back
+    static DOWNLOADS: AtomicUsize = AtomicUsize::new(0);
+    let ticket = DOWNLOADS.fetch_add(1, Ordering::SeqCst) as i64;
+    st.db().game_mut(title).ok_or("Game not found in library.")?.set("manualTicket", ticket);
     let emit = |done: usize, total: usize, stage: &str| {
         let _ = app.emit("arcade:manual-progress", json!({ "title": title, "done": done, "total": total, "stage": stage }));
     };
@@ -358,9 +364,12 @@ pub async fn download(st: &Arc<AppState>, app: &tauri::AppHandle, title: &str, i
     manual.set("savedAt", iso_now());
     let manual = Value::Object(manual);
     let mut db = st.db();
-    if let Some(g) = db.game_mut(title) {
-        g.set("manual", manual.clone());
+    let Some(g) = db.game_mut(title) else { return Ok(manual) };
+    if crate::db::as_int(g.get("manualTicket").unwrap_or(&Value::Null)) != Some(ticket) {
+        return Err("This manual was removed or replaced while it downloaded.".into());
     }
+    g.remove("manualTicket");
+    g.set("manual", manual.clone());
     st.write(&db);
     Ok(manual)
 }
@@ -375,7 +384,9 @@ async fn save_page(st: &AppState, url: &str, file: &std::path::Path) -> Result<(
     if !kind.starts_with("image/") || bytes.len() < 2000 {
         return Err("not a page picture".into());
     }
-    let tmp = file.with_extension("part");
+    // Its own name: two downloads of the same manual at once (two games, or a retry) can't write one file
+    static NEXT: AtomicUsize = AtomicUsize::new(0);
+    let tmp = file.with_extension(format!("{}.part", NEXT.fetch_add(1, Ordering::SeqCst)));
     std::fs::write(&tmp, &bytes).map_err(|e| e.to_string())?;
     std::fs::rename(&tmp, file).map_err(|e| e.to_string())
 }
@@ -384,6 +395,7 @@ pub fn clear(st: &AppState, title: &str) {
     let mut db = st.db();
     if let Some(g) = db.game_mut(title) {
         g.remove("manual");
+        g.remove("manualTicket"); // a download still running doesn't bring it back
     }
     st.write(&db);
 }

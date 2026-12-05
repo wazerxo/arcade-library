@@ -1,8 +1,10 @@
 /* ---------- Launch screen ---------- */
 .boot { --bg1: #3a3f47; --bg2: #1b1d21; --bg3: #0c0d0f; --ink: #fff; --ink2: rgba(255, 255, 255, .72); --bar: #fff;
-  position: fixed; inset: 0; z-index: 200; display: grid; grid-template-columns: 1fr 1.15fr .8fr; align-items: center; gap: 4vw; padding: 0 7vw;
+  position: fixed; inset: 0; z-index: 1000; display: grid; grid-template-columns: 1fr 1.15fr .8fr; align-items: center; gap: 4vw; padding: 0 7vw;
   background: radial-gradient(ellipse at 62% 42%, var(--bg1), var(--bg2) 55%, var(--bg3)); color: var(--ink); opacity: 0; transition: opacity .45s ease; cursor: pointer; overflow: hidden; }
 .boot.shown { opacity: 1; }
+/* fading out: clicks go to what is underneath */
+.boot:not(.shown) { pointer-events: none; }
 .boot.hidden { display: none; }
 .theme-gamecube { --bg1: #5b4cd8; --bg2: #2b2090; --bg3: #120c45; }
 .theme-wii { --bg1: #ffffff; --bg2: #dfe6ec; --bg3: #aebcc8; --ink: #24313c; --ink2: #5b6b78; --bar: #2fb6ee; }
@@ -109,3 +111,4 @@
 .boot-emblem.model::after { display: none; }
 .boot-emblem.model > * { animation: none; }
 .boot-model { width: 100%; height: 100%; display: block; }
+@media (max-width: 1000px) { .boot.has-model { grid-template-columns: 1fr 1.3fr; } }

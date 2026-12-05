@@ -22,6 +22,15 @@ window.boot3d = {
         canvas = document.createElement('canvas');
         canvas.className = 'boot-model';
         stage = createStage(canvas);
+        // The GPU was reset (a full-screen emulator can do that): this canvas can't draw any more, so the next
+        // launch makes a new one.
+        const lost = canvas;
+        lost.addEventListener('webglcontextlost', () => {
+          if (canvas !== lost) return;
+          stage?.pause();
+          stage = null;
+          canvas = null;
+        });
       }
       box.replaceChildren(canvas);
       stage.show(name, RIM[name]);

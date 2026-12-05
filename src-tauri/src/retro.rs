@@ -104,7 +104,8 @@ pub fn gamelist(dir: &Path) -> HashMap<String, String> {
             let block = m.as_str();
             let path = unescape(PATH.captures(block)?.get(1)?.as_str().trim());
             let name = unescape(NAME.captures(block)?.get(1)?.as_str().trim());
-            let file = Path::new(&path).file_name()?.to_string_lossy().to_lowercase();
+            // Its last part after / or \ (a list written on Windows still matches on Linux)
+            let file = path.rsplit(['/', '\\']).next().filter(|f| !f.is_empty())?.to_lowercase();
             (!name.is_empty()).then_some((file, name))
         })
         .collect()
@@ -131,7 +132,7 @@ pub fn rdb_names(file: &Path) -> HashMap<String, String> {
     if !data.starts_with(b"RARCHDB\0") || data.len() < 16 {
         return out;
     }
-    let mut r = Msgpack { data: &data, at: 16 };
+    let mut r = Msgpack { data: &data, at: 16, depth: 0 };
     while let Some(Mp::Map(fields)) = r.value() {
         let get = |k: &str| fields.iter().find(|(key, _)| key == k).and_then(|(_, v)| if let Mp::Str(s) = v { Some(s.clone()) } else { None });
         if let (Some(name), Some(rom)) = (get("name"), get("rom_name")) {
@@ -154,6 +155,8 @@ enum Mp {
 struct Msgpack<'a> {
     data: &'a [u8],
     at: usize,
+    /// How deep in maps and arrays: a broken file can't nest them deep enough to overflow the stack
+    depth: usize,
 }
 impl Msgpack<'_> {
     fn take(&mut self, n: usize) -> Option<&[u8]> {
@@ -166,6 +169,15 @@ impl Msgpack<'_> {
         Some(self.take(n)?.iter().fold(0usize, |a, b| (a << 8) | *b as usize))
     }
     fn items(&mut self, n: usize, map: bool) -> Option<Mp> {
+        if self.depth >= 16 {
+            return None;
+        }
+        self.depth += 1;
+        let fields = self.fields(n, map);
+        self.depth -= 1;
+        Some(if map { Mp::Map(fields?) } else { fields.map(|_| Mp::Other)? })
+    }
+    fn fields(&mut self, n: usize, map: bool) -> Option<Vec<(String, Mp)>> {
         let mut fields = Vec::new();
         for _ in 0..n {
             if map {
@@ -175,7 +187,7 @@ impl Msgpack<'_> {
                 self.value()?;
             }
         }
-        Some(if map { Mp::Map(fields) } else { Mp::Other })
+        Some(fields)
     }
     fn string(&mut self, n: usize) -> Option<Mp> {
         Some(Mp::Str(String::from_utf8_lossy(self.take(n)?).into_owned()))
@@ -193,6 +205,9 @@ impl Msgpack<'_> {
             0xcc..=0xcf => self.take(1 << (t - 0xcc)).map(|_| Mp::Other),
             0xd0..=0xd3 => self.take(1 << (t - 0xd0)).map(|_| Mp::Other),
             0xca => self.take(4).map(|_| Mp::Other),
+            // ext types: a type byte and their data, read past
+            0xd4..=0xd8 => self.take(1 + (1 << (t - 0xd4))).map(|_| Mp::Other),
+            0xc7..=0xc9 => { let n = self.uint(1 << (t - 0xc7))?; self.take(n.checked_add(1)?).map(|_| Mp::Other) }
             0xcb => self.take(8).map(|_| Mp::Other),
             0xd9 | 0xda | 0xdb => { let n = self.uint(1 << (t - 0xd9))?; self.string(n) }
             0xdc | 0xdd => { let n = self.uint(if t == 0xdc { 2 } else { 4 })?; self.items(n, false) }
@@ -231,7 +246,7 @@ fn retroarch_dirs(retroarch: &str, sub: &str) -> Vec<PathBuf> {
     let mut dirs: Vec<PathBuf> = Path::new(retroarch).parent().map(|d| d.join(sub)).into_iter().collect();
     if cfg!(target_os = "linux") {
         if let Some(home) = std::env::var_os("HOME").map(PathBuf::from) {
-            let config = std::env::var_os("XDG_CONFIG_HOME").map(PathBuf::from).unwrap_or_else(|| home.join(".config"));
+            let config = std::env::var_os("XDG_CONFIG_HOME").filter(|v| !v.is_empty()).map(PathBuf::from).unwrap_or_else(|| home.join(".config"));
             for d in [config.join("retroarch"), home.join(".var/app/org.libretro.RetroArch/config/retroarch"), home.join("snap/retroarch/current/.config/retroarch")] {
                 dirs.push(d.join(sub));
             }

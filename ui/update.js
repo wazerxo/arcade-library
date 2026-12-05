@@ -85,6 +85,8 @@
     banner.classList.remove('hidden');
   }
   async function check(byHand) {
+    // While an update downloads, a check (on startup or by hand) would cover its progress
+    if (installing) { if (byHand) $u('update-status').textContent = 'Arcade is updating now.'; return; }
     if (byHand) $u('update-status').textContent = 'Checking…';
     try {
       const info = await window.arcade.updateCheck();
@@ -103,11 +105,13 @@
     installing = true;
     $u('update-now').disabled = true;
     $u('update-later').classList.add('hidden');
+    $u('update-fill').style.width = '0%';
     $u('update-bar').classList.remove('hidden');
     $u('update-sub').textContent = 'Downloading…';
     try { localStorage.setItem('arcade.updateNotes', JSON.stringify({ version: found.version, notes: found.notes || '' })); } catch {}
     try {
       await window.arcade.updateInstall(); // Arcade restarts when this finishes
+      installing = 'done';
       $u('update-sub').textContent = 'Installing… Arcade will open again in a moment.';
     } catch (error) {
       installing = false;
@@ -118,7 +122,8 @@
     }
   }
   window.arcade.onUpdateProgress(p => {
-    const pct = p.total ? Math.round(p.done / p.total * 100) : 0;
+    if (installing !== true) return; // a late event after a failed try
+    const pct = p.total ? Math.min(100, Math.round(p.done / p.total * 100)) : 0;
     $u('update-fill').style.width = `${pct}%`;
     $u('update-sub').textContent = p.total ? `Downloading… ${pct}%` : 'Downloading…';
     if (p.total && p.done >= p.total) $u('update-sub').textContent = 'Installing… Arcade will open again in a moment.';

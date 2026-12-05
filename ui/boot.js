@@ -34,7 +34,8 @@
   function looksFor(g) {
     let p = g.platform;
     if (p === 'GameCube / Wii') p = /^[GD]/.test(gameDetails[g.title]?.titleId || '') ? 'GameCube' : 'Wii';
-    return LOOKS[p] || LOOKS.Other;
+    // RetroArch's consoles (NES, PS1, Game Boy…) by their own name, on the plain theme
+    return LOOKS[p] || (p && p !== 'Other' ? { ...LOOKS.Other, name: p } : LOOKS.Other);
   }
   // The box: the front scan, the front third of a full printed sleeve, or the cover.
   function boxHTML(g) {
@@ -67,7 +68,7 @@
     let platform = g.platform;
     if (platform === 'GameCube / Wii') platform = look.name === 'Wii' ? 'Wii' : 'GameCube';
     const model = !!window.boot3d?.show(platform, $b('boot-emblem'));
-    if (!model) $b('boot-emblem').innerHTML = look.emblem;
+    if (!model) { $b('boot-emblem').innerHTML = look.emblem; window.boot3d?.hide(); } // a 3D console from a skipped launch stops drawing
     $b('boot-emblem').classList.toggle('model', model);
     el.classList.toggle('has-model', model);
     $b('boot-eyebrow').textContent = `BOOTING ${look.name.toUpperCase()}`;
@@ -117,5 +118,7 @@
   const realLaunch = launchWithEmulator;
   launchWithEmulator = boot;
   el.addEventListener('click', stop);
+  // For Big Picture (bigpicture.js): its keys and buttons wait while the launch screen is up, and A or B closes it
+  window.bootScreen = { active: () => el.classList.contains('shown'), stop };
   document.addEventListener('keydown', e => { if (e.key === 'Escape' && !el.classList.contains('hidden')) { e.stopImmediatePropagation(); stop(); } }, true);
 })();

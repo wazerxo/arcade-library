@@ -162,11 +162,18 @@ fn switch_data(exe: &Path, app_data: &Path) -> Option<SwitchData> {
         data.files = Some(files);
         return Some(data);
     }
-    // Eden and the other yuzu-based emulators
+    // Eden and the other yuzu-based emulators. A versioned file name ("Eden-Windows-v0.0.2") still uses the
+    // emulator's own folder ("eden").
+    const FAMILY: [&str; 8] = ["eden", "citron", "sudachi", "suyu", "torzu", "yuzu", "fritchii", "lichii"];
+    let name = FAMILY.iter().find(|f| name.contains(*f)).map(|f| f.to_string()).unwrap_or(name);
     let dir = [beside.join("user"), app_data.join(&name)].into_iter().find(|d| d.is_dir())?;
-    let config = fs::read_to_string(dir.join("config").join("qt-config.ini")).unwrap_or_default();
+    // qt-config.ini is in the data folder's config (Windows, portable), or on Linux in ~/.config/<name>
+    let linux_config = crate::playtime::linux_dirs("config", &name, "").into_iter().flatten().map(|d| d.join("qt-config.ini"));
+    let config = [dir.join("config").join("qt-config.ini")].into_iter().chain(linux_config).find_map(|f| fs::read_to_string(f).ok()).unwrap_or_default();
+    // Qt writes a backslash in a value as two
+    let value = |v: &str| v.trim().trim_matches('"').replace("\\\\", "\\");
     let setting = |key: &str| -> Option<PathBuf> {
-        config.lines().find_map(|l| l.strip_prefix(key)?.strip_prefix('=')).map(|v| v.trim().trim_matches('"')).filter(|v| !v.is_empty()).map(PathBuf::from)
+        config.lines().find_map(|l| l.strip_prefix(key)?.strip_prefix('=')).map(value).filter(|v| !v.is_empty()).map(PathBuf::from)
     };
     let nand = setting("nand_directory").unwrap_or_else(|| dir.join("nand"));
     let sd = setting("sdmc_directory").unwrap_or_else(|| dir.join("sdmc"));
@@ -184,7 +191,7 @@ fn switch_data(exe: &Path, app_data: &Path) -> Option<SwitchData> {
     data.folders = config
         .lines()
         .filter(|l| l.starts_with("Paths\\external_content_dirs\\"))
-        .filter_map(|l| l.split_once("\\path=").map(|(_, p)| path_key(p.trim().trim_matches('"'))))
+        .filter_map(|l| l.split_once("\\path=").map(|(_, p)| path_key(&value(p))))
         .filter(|p| !p.is_empty())
         .collect();
     Some(data)
@@ -593,11 +600,16 @@ fn header_version(game: &Game) -> Option<String> {
 }
 fn wii_dlc(game: &Game, dolphin: &[PathBuf], found: &mut Found) {
     let Some(id) = playtime::game_id(game).filter(|i| i.len() == 6) else { return };
-    // A game's DLC title is named after the first letters of its disc ID, in hex
-    let prefix: String = id.bytes().take(3).map(|b| format!("{b:02x}")).collect();
+    // A game's DLC title is named after the first letters of its disc ID, in hex, the first one in lower case
+    // ("SZA" is DLC title 735a41…); the upper-case form is accepted too
+    let hex = |b: &[u8]| b.iter().map(|b| format!("{b:02x}")).collect::<String>();
+    let Some(first) = id.bytes().next() else { return };
+    let rest = hex(&id.as_bytes()[1..3]);
+    let prefixes = [format!("{}{rest}", hex(&[first.to_ascii_lowercase()])), format!("{}{rest}", hex(&[first.to_ascii_uppercase()]))];
     for user in dolphin {
         for dir in entries(&user.join("Wii").join("title").join("00010005")) {
-            if file_name(&dir).to_lowercase().starts_with(&prefix) && !entries(&dir.join("content")).is_empty() && found.dlc.is_empty() {
+            let name = file_name(&dir).to_lowercase();
+            if prefixes.iter().any(|p| name.starts_with(p)) && !entries(&dir.join("content")).is_empty() && found.dlc.is_empty() {
                 found.dlc("DLC", "Dolphin · title 00010005", INSTALLED, true, 1);
                 found.uncounted = true;
             }

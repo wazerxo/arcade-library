@@ -47,7 +47,13 @@ pub fn game_id(game: &Game) -> Option<String> {
     match game.platform() {
         "3DS" if ext == ".cci" || ext == ".3ds" => read_bytes(path, 0x108, 8).map(|b| hex64(&b)),
         "Switch 2" => (if ext == ".nup" { read_bytes(path, 0xB0, 8).map(|b| hex64(&b)) } else { None }).or(from_name),
-        "Switch" | "Wii U" => from_name,
+        "Switch" => from_name,
+        // An unpacked Wii U game: the folder's name, else its meta.xml
+        "Wii U" => from_name.or_else(|| {
+            re!(META_ID, r"<title_id[^>]*>\s*([0-9A-Fa-f]{16})\s*<");
+            let xml = fs::read_to_string(path.join("meta").join("meta.xml")).ok()?;
+            META_ID.captures(&xml).map(|c| c[1].to_uppercase())
+        }),
         "PS3" => crate::library::param_sfo(path).map(|(_, id)| id).filter(|id| !id.is_empty()),
         "DS" => crate::discs::ds_game_code(path),
         "PS2" if ext == ".iso" => crate::discs::ps2_serial(path),
@@ -274,7 +280,8 @@ pub fn linux_dirs(kind: &str, name: &str, flatpak: &str) -> [Option<PathBuf>; 2]
         "cache" => ("XDG_CACHE_HOME", ".cache"),
         _ => ("XDG_DATA_HOME", ".local/share"),
     };
-    let base = std::env::var_os(var).map(PathBuf::from).unwrap_or_else(|| home.join(default));
+    // An empty XDG variable counts as unset, as the XDG spec says
+    let base = std::env::var_os(var).filter(|v| !v.is_empty()).map(PathBuf::from).unwrap_or_else(|| home.join(default));
     [Some(base.join(name)), (!flatpak.is_empty()).then(|| home.join(".var/app").join(flatpak).join(kind).join(name))]
 }
 /// Azahar, Lime3DS and Citra's user folders.

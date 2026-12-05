@@ -100,7 +100,9 @@ async fn heroes(st: &AppState, sgdb_id: i64) -> Result<Vec<Value>, String> {
     Ok(list)
 }
 
-async fn save_hero(st: &AppState, title: &str, sgdb_id: i64, hero: &Value) -> Result<(), String> {
+/// Saves a banner on the game. `by_hand` is the player's own pick; a batch fetch (false) leaves a game whose
+/// banner the player pinned while it ran alone. Returns whether the banner was put on the game.
+async fn save_hero(st: &AppState, title: &str, sgdb_id: i64, hero: &Value, by_hand: bool) -> Result<bool, String> {
     let url = hero["url"].as_str().ok_or("SteamGridDB sent a banner without an address.")?;
     let ext = url::Url::parse(url)
         .ok()
@@ -112,20 +114,30 @@ async fn save_hero(st: &AppState, title: &str, sgdb_id: i64, hero: &Value) -> Re
     let file = dir.join(format!("{sgdb_id}-{}{ext}", crate::db::js_string(&hero["id"])));
     let address = media::download(st, url, &file, "Banner").await?;
     let mut db = st.db();
-    let Some(game) = db.game_mut(title) else { return Ok(()) };
-    // Remove the game's previous banner file, if it was ours.
-    if game.str("heroSource") == "SteamGridDB" {
-        if let Some(old) = media::path_for(&st.media_dir, game.str("hero")) {
+    // Banner files are shared: the same game on two consoles, or a game and its recomp, use the same one
+    let in_use = |db: &crate::db::Db, url: &str, except: &str| db.games.iter().any(|g| g.title() != except && g.str("hero") == url);
+    let Some(game) = db.game(title) else { return Ok(false) };
+    if !by_hand && game.flag("heroPinned") {
+        if !in_use(&db, &address, "") {
+            let _ = std::fs::remove_file(&file);
+        }
+        return Ok(false);
+    }
+    // Remove the game's previous banner file, if it was ours and no other game shows it.
+    let old_url = game.str("hero").to_string();
+    if game.str("heroSource") == "SteamGridDB" && !in_use(&db, &old_url, title) {
+        if let Some(old) = media::path_for(&st.media_dir, &old_url) {
             if old.parent() == Some(dir.as_path()) && old != file {
                 let _ = std::fs::remove_file(old);
             }
         }
     }
+    let Some(game) = db.game_mut(title) else { return Ok(false) };
     game.set("hero", address);
     game.set("heroSource", "SteamGridDB");
     game.set("heroId", hero["id"].clone());
     game.remove("heroMiss");
-    Ok(())
+    Ok(true)
 }
 
 /// Gives each game the best-rated banner. Games with no banner fall back to a blurred cover.
@@ -145,14 +157,21 @@ pub async fn fetch_all(st: &AppState, only_missing: bool, only: Option<&std::col
     for (i, title) in todo.iter().enumerate() {
         hooks.wait_while_paused().await;
         hooks.progress(json!({ "done": i, "total": todo.len(), "title": title, "phase": "banners", "updated": banners }));
+        // Picked by hand since the list was made (or gone from the library): left as it is
+        if st.db().game(title).is_none_or(|g| g.flag("heroPinned")) {
+            continue;
+        }
         let outcome: Result<bool, String> = async {
             let Some(id) = find_game(st, title).await? else { return Ok(false) };
             match heroes(st, id).await?.first() {
-                Some(best) => save_hero(st, title, id, best).await.map(|_| true),
+                Some(best) => save_hero(st, title, id, best, false).await,
                 None => Ok(false),
             }
         }
         .await;
+        if st.db().game(title).is_none_or(|g| g.flag("heroPinned")) {
+            continue;
+        }
         match outcome {
             Ok(found) => {
                 if found {
@@ -220,6 +239,6 @@ pub async fn pick(st: &AppState, title: &str, hero_id: &Value) -> Result<Value, 
     let list = choices(st, title).await?;
     let hero = list.iter().find(|h| wanted.is_some() && as_int(&h["id"]) == wanted).ok_or("That banner is no longer available.")?;
     let sgdb_id = st.db().game(title).and_then(|g| g.get("sgdbId").and_then(as_int)).ok_or("Game not found in library.")?;
-    save_hero(st, title, sgdb_id, hero).await?;
+    save_hero(st, title, sgdb_id, hero, true).await?;
     set(&|g| g.set("heroPinned", true))
 }

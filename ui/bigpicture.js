@@ -7,6 +7,7 @@
   const root = document.createElement('div');
   root.id = 'bigpicture';
   root.className = 'bp hidden';
+  root.tabIndex = -1; // so it can take the focus from the desktop page's inputs
   root.innerHTML = `
     <div class="bp-bg" id="bp-bg-a"></div><div class="bp-bg" id="bp-bg-b"></div><div class="bp-shade"></div>
     <div class="bp-stage" id="bp-stage"><div class="bp-world" id="bp-world"></div></div>
@@ -441,7 +442,7 @@
   addEventListener('keydown', e => { if (pad.active && e.isTrusted) padMode(false); }, true);
 
   // ---------- Input ----------
-  const blocked = () => !on || document.querySelector('dialog[open]');
+  const blocked = () => !on || document.querySelector('dialog[open]') || window.bootScreen?.active();
   addEventListener('keydown', e => {
     if (blocked()) return;
     const k = e.key;
@@ -475,8 +476,9 @@
     e.preventDefault();
     if (performance.now() - wheelAt < 60) return;
     wheelAt = performance.now();
-    const horizontal = Math.abs(e.deltaX) > Math.abs(e.deltaY) || !e.shiftKey;
-    horizontal ? move(Math.sign(e.deltaX || e.deltaY), 0) : move(0, Math.sign(e.deltaY));
+    // Shift+wheel changes shelf (Chromium turns it into deltaX); otherwise the bigger direction moves along the shelf
+    if (e.shiftKey) move(0, Math.sign(e.deltaY || e.deltaX));
+    else move(Math.sign(Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : e.deltaY), 0);
   }, { passive: false });
   el('bp-tabs').addEventListener('click', e => { const b = e.target.closest('[data-row]'); if (b) { ri = +b.dataset.row; update(); } });
   world.addEventListener('load', e => {
@@ -494,6 +496,8 @@
   function key(target, k) { target.dispatchEvent(new KeyboardEvent('keydown', { key: k, bubbles: true, cancelable: true })); }
   const DIRS = { left: [-1, 0, 'ArrowLeft'], right: [1, 0, 'ArrowRight'], up: [0, -1, 'ArrowUp'], down: [0, 1, 'ArrowDown'] };
   function padPress(n) {
+    // The launch screen is up: A or B closes it (the game still starts), nothing else goes underneath
+    if (window.bootScreen?.active()) { if (n === 'A' || n === 'B') window.bootScreen.stop(); return; }
     const dialog = document.querySelector('dialog[open]');
     if (!on) { if ((n === 'Start' || n === 'Home') && !dialog) open(); return; }
     if (dialog?.id === 'inspect' && window.inspectPad) { window.inspectPad(n); return; }

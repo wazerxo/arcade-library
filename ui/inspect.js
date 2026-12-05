@@ -132,7 +132,8 @@
   function turn() {
     const open = mode !== 'closed';
     const t = el('inspect-turn');
-    t.style.transform = open ? `scale(${zoom * .92}) rotateX(${rx}deg) rotateY(0deg)` : `scale(${zoom}) rotateX(${rx}deg) rotateY(${ry}deg)`;
+    // ry is a whole turn when open, so opening and closing never spin the case all the way round
+    t.style.transform = open ? `scale(${zoom * .92}) rotateX(${rx}deg) rotateY(${ry}deg)` : `scale(${zoom}) rotateX(${rx}deg) rotateY(${ry}deg)`;
     const floor = el('inspect-floor');
     floor.style.width = `${(open ? size.w * 2 : size.w) * 1.15 * zoom}px`;
     floor.style.transform = `translateY(${size.h * zoom / 2 + 18}px)`;
@@ -232,13 +233,23 @@
     open: () => [['A', spec.media === 'disc' ? 'Take out disc' : 'Take out cartridge', 'd'], ['X', 'Play', 'p'], ...padManual(), ['B', 'Close case', 'esc']],
     media: () => [['LB', 'Turn over', 'f'], ...(spec.media === 'disc' ? [['Y', spinning ? 'Stop spinning' : 'Spin', 's'], ...(spinning ? [] : [['X', 'Reset position', 'r']])] : []), ['B', spec.media === 'disc' ? 'Put disc back' : 'Put cartridge back', 'esc']],
     manual: () => [['dpad', 'Turn page'], ...(canFindManuals() ? [['Y', 'Other manual', 'c']] : []), ['B', 'Put manual back', 'esc']],
-    pick: () => [['B', 'Back', 'esc']]
+    pick: () => [['dpad', 'Choose'], ['A', 'Select'], ['B', 'Back', 'esc']]
   };
   const padManual = () => manualKey().map(([key, , text]) => ['Y', text, key]);
   const usingPad = () => !!(window.pad?.active && window.padGlyph);
   // A controller button pressed while Inspect is open (sent by bigpicture.js)
   window.inspectPad = button => {
     if (!dlg.open) return;
+    // The manual picker: the d-pad moves between its buttons (Search, View, Use this), A presses one
+    if (mode === 'pick' && ['up', 'down', 'left', 'right', 'A'].includes(button)) {
+      const list = [...el('inspect-pick').querySelectorAll('button:not([disabled])')].filter(b => b.offsetParent);
+      const at = list.indexOf(document.activeElement);
+      if (button === 'A') { (at >= 0 ? list[at] : el('inspect-pick').querySelector('[data-use]:not([disabled])'))?.click(); return; }
+      const next = list[at < 0 ? 0 : (at + (button === 'down' || button === 'right' ? 1 : list.length - 1)) % list.length];
+      next?.focus();
+      next?.scrollIntoView({ block: 'nearest' });
+      return;
+    }
     const arrows = { up: 'ArrowUp', down: 'ArrowDown', left: 'ArrowLeft', right: 'ArrowRight' };
     if (arrows[button]) { dlg.dispatchEvent(new KeyboardEvent('keydown', { key: arrows[button], bubbles: true, cancelable: true })); return; }
     const hit = PAD[mode]().find(([b, , key]) => b === button && key);
@@ -261,7 +272,7 @@
     const pages = g.manual?.pages?.length || 0;
     const states = {
       closed: 'CLOSED', open: 'OPEN', media: spec.media === 'disc' ? 'DISC' : 'CARTRIDGE', pick: 'MANUAL',
-      manual: spread === 0 ? `COVER · ${pages} PAGES` : `PAGES ${spread * 2}–${Math.min(spread * 2 + 1, pages)} OF ${pages}`
+      manual: spread === 0 ? `COVER · ${pages} PAGES` : spread * 2 >= pages ? `PAGE ${pages} OF ${pages}` : `PAGES ${spread * 2}–${spread * 2 + 1} OF ${pages}`
     };
     el('inspect-state').textContent = states[mode];
     el('inspect-title').textContent = g.info?.name || g.title;
@@ -269,7 +280,8 @@
     el('inspect-status').classList.toggle('error', statusError);
   }
   function setMode(next) {
-    if (next !== mode && next !== 'pick') from = mode;
+    // The manual picker is a detour: what it returns to is kept, and it is never returned to itself
+    if (next !== mode && mode !== 'pick') from = mode;
     mode = next;
     const c = el('inspect-case');
     c.classList.toggle('open', ['open', 'media'].includes(mode) || (mode === 'manual' || mode === 'pick') && from !== 'closed');
@@ -301,6 +313,7 @@
     if (mode !== 'open') return;
     flipped = false;
     mediaZoom = 1;
+    el('inspect-media').style.setProperty('--zoom', 1);
     const view = el('inspect-media'), flip = el('inspect-media-flip');
     view.classList.remove('flipped');
     view.className = `media-view ${spec.media}${spinning ? '' : ' still'}`;
@@ -317,7 +330,13 @@
     launch(title);
   }
   function back() {
-    if (mode === 'pick') { setMode(from === 'manual' ? 'manual' : from); if (mode === 'manual') renderBook(); return; }
+    if (mode === 'pick') {
+      // Back to the manual only if there still is one (it may have been removed meanwhile)
+      const to = from === 'manual' && !manualPages().length ? 'open' : from;
+      setMode(to);
+      if (mode === 'manual') renderBook();
+      return;
+    }
     if (mode === 'manual' || mode === 'media') { setMode('open'); return; }
     if (mode === 'open') { toggleOpen(); return; }
     close();
@@ -329,6 +348,7 @@
     if (mode === 'closed') { toggleOpen(); setTimeout(readManual, 650); return; }
     spread = 0;
     bookZoom = 1;
+    el('inspect-zoomer').style.transformOrigin = '';
     setMode('manual');
     renderBook();
   }
@@ -625,6 +645,6 @@
   el('game-poster').addEventListener('click', () => open(currentGame));
   el('game-poster').title = 'Inspect the case';
   document.addEventListener('keydown', e => {
-    if (e.key.toLowerCase() === 'i' && !e.ctrlKey && !e.altKey && !e.metaKey && currentPage === 'game' && !document.querySelector('dialog[open]') && !['TEXTAREA', 'INPUT', 'SELECT'].includes(document.activeElement?.tagName)) open(currentGame);
+    if (e.key.toLowerCase() === 'i' && !e.ctrlKey && !e.altKey && !e.metaKey && currentPage === 'game' && !document.body.classList.contains('bp-on') && !document.querySelector('dialog[open]') && !['TEXTAREA', 'INPUT', 'SELECT'].includes(document.activeElement?.tagName)) open(currentGame);
   });
 })();

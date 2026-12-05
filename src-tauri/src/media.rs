@@ -92,7 +92,7 @@ mod tests {
         let dir = Path::new(r"C:\data\media");
         let file = dir.join("banners").join("12-3 a.png");
         let url = url_for(dir, &file);
-        assert_eq!(url, "http://media.localhost/banners/12-3%20a.png");
+        assert_eq!(url, format!("{ORIGIN}banners/12-3%20a.png"));
         assert_eq!(path_for(dir, &url), Some(file));
         assert_eq!(path_for(dir, "http://media.localhost/../secret.txt"), None);
         assert_eq!(path_for(dir, "http://media.localhost/a/%2E%2E/x"), None);

@@ -50,6 +50,8 @@ pub struct AppState {
     pub lb_index: tokio::sync::Mutex<Option<Arc<boxart::LbIndex>>>,
     /// A newer version found by update_check, ready for update_install.
     update: tokio::sync::Mutex<Option<tauri_plugin_updater::Update>>,
+    /// Set while an update downloads and installs: no second install, and no game started meanwhile.
+    pub updating: AtomicBool,
 }
 
 impl AppState {
@@ -229,6 +231,8 @@ async fn scan_add(st: St<'_>, add: Vec<String>, skip: Vec<String>) -> Res<Value>
     blocking(&st, move |st| {
         let mut db = st.db();
         library::skip_paths(&mut db, &skip);
+        // Games picked by hand that were skipped before aren't skipped any more (recomps can join them again)
+        library::unskip_paths(&mut db, &add);
         let keys = library::key_set(&add);
         scan_result(library::scan_roms(st, &mut db, library::Accept::Paths(&keys)))
     })
@@ -355,13 +359,17 @@ async fn game_details(st: St<'_>, title: String) -> Res<Value> {
 
 /// What initial_data leaves out of a game: its description and all its screenshots.
 #[tauri::command]
-fn game_extras(st: St<'_>, title: String) -> Value {
-    let db = st.db();
-    let Some(game) = db.game(&title) else { return Value::Null };
-    json!({
-        "summary": game.get("info").and_then(|i| i.get("summary")).cloned().unwrap_or(Value::Null),
-        "screenshots": game.get("screenshots").cloned().unwrap_or(Value::Null),
+async fn game_extras(st: St<'_>, title: String) -> Res<Value> {
+    // Off the window's thread: a scan holding the library would otherwise freeze the window
+    blocking(&st, move |st| {
+        let db = st.db();
+        let Some(game) = db.game(&title) else { return Value::Null };
+        json!({
+            "summary": game.get("info").and_then(|i| i.get("summary")).cloned().unwrap_or(Value::Null),
+            "screenshots": game.get("screenshots").cloned().unwrap_or(Value::Null),
+        })
     })
+    .await
 }
 
 /// The game's version, updates and DLC, for its page.
@@ -462,7 +470,11 @@ async fn igdb_set_keys(st: St<'_>, client_id: Option<String>, client_secret: Opt
         saved.set("clientId", client_id.unwrap_or_default().trim());
         let secret = client_secret.unwrap_or_default();
         let secret = secret.trim();
-        if !secret.is_empty() {
+        // An emptied Client ID takes the saved secret away with it, so the keys can be cleared
+        if saved.str("clientId").is_empty() {
+            saved.remove("secretDpapi");
+            saved.remove("secretPlain");
+        } else if !secret.is_empty() {
             saved.remove("secretDpapi");
             saved.remove("secretPlain");
             match secrets::encrypt(secret) {
@@ -588,7 +600,7 @@ async fn compatibility(st: St<'_>, title: String, refresh: Option<bool>) -> Res<
         let game = game.clone();
         blocking(&st, move |_| playtime::game_id(&game)).await?
     };
-    let name = game.get("info").and_then(|i| i["name"].as_str()).filter(|n| !n.is_empty()).map(String::from).unwrap_or_else(|| text::search_title(game.title()));
+    let name = game.get("info").and_then(|i| i["name"].as_str()).filter(|n| !n.is_empty()).map(String::from).unwrap_or_else(|| text::search_title(text::game_name(game.title(), game.platform())));
     let sgdb_id = game.get("sgdbId").filter(|v| db::truthy(v)).and_then(as_int);
     match compat::lookup(&st, game.platform(), id.as_deref(), &name, sgdb_id).await {
         Ok(result) => {
@@ -707,8 +719,11 @@ async fn update_install(app: AppHandle, st: St<'_>) -> Res<()> {
         return Err("Close your game first: updating restarts Arcade, and the session's playtime would be lost.".into());
     }
     let update = st.update.lock().await.clone().ok_or("Check for updates first.")?;
+    if st.updating.swap(true, Ordering::SeqCst) {
+        return Err("The update is already downloading.".into());
+    }
     let (mut done, emitter) = (0u64, app.clone());
-    update
+    let installed = update
         .download_and_install(
             move |chunk, total| {
                 done += chunk as u64;
@@ -716,8 +731,13 @@ async fn update_install(app: AppHandle, st: St<'_>) -> Res<()> {
             },
             || {},
         )
-        .await
-        .map_err(|e| format!("The update couldn't be installed ({e})."))?;
+        .await;
+    if let Err(e) = installed {
+        st.updating.store(false, Ordering::SeqCst);
+        return Err(format!("The update couldn't be installed ({e})."));
+    }
+    // Game info fetched in the last few seconds is still only in memory
+    st.write(&st.db());
     app.restart();
 }
 
@@ -783,6 +803,7 @@ fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
         azahar: tokio::sync::Mutex::new(None),
         lb_index: tokio::sync::Mutex::new(None),
         update: tokio::sync::Mutex::new(None),
+        updating: AtomicBool::new(false),
     }));
     WebviewWindowBuilder::new(app, "main", WebviewUrl::App("index.html".into()))
         .title("Arcade Library")
@@ -845,11 +866,19 @@ fn main() {
         .run(|app, event| {
             // Closing the window while a game runs keeps Arcade open in the background until the
             // emulator closes, so that session's playtime is still saved.
-            if let RunEvent::ExitRequested { api, code: None, .. } = event {
-                let st = app.state::<Arc<AppState>>();
-                if !st.running.lock().unwrap_or_else(|e| e.into_inner()).is_empty() {
-                    api.prevent_exit();
+            match event {
+                RunEvent::ExitRequested { api, code: None, .. } => {
+                    let st = app.state::<Arc<AppState>>();
+                    if !st.running.lock().unwrap_or_else(|e| e.into_inner()).is_empty() {
+                        api.prevent_exit();
+                    }
                 }
+                // Game info is written every 10 seconds while it downloads: the last few are written here
+                RunEvent::Exit => {
+                    let st = app.state::<Arc<AppState>>();
+                    st.write(&st.db());
+                }
+                _ => {}
             }
         });
 }
