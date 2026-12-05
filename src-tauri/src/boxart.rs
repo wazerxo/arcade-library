@@ -388,7 +388,7 @@ async fn from_launchbox(st: &Arc<AppState>, app: &tauri::AppHandle, game: &Game,
         return Ok(None);
     }
     let ix = index(st, app, game.title()).await?;
-    let mut names = vec![text::search_title(game.title())];
+    let mut names = vec![text::search_title(text::game_name(game.title(), game.platform()))];
     if let Some(n) = game.get("info").and_then(|i| i["name"].as_str()).filter(|n| !n.is_empty()) {
         names.insert(0, n.to_string());
     }

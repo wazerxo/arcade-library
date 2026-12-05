@@ -125,6 +125,7 @@ async fn authenticate(st: &AppState, auth: &mut Auth) -> Result<(String, String)
 /// One request at a time, at most 4 per second, retrying when IGDB says to slow down.
 async fn query(st: &AppState, endpoint: &str, body: &str) -> Result<Value, String> {
     let mut attempt = 0;
+    let mut refreshed = false; // apart from the rate-limit retries, so a 429 can't use up the token refresh
     loop {
         let mut auth = st.igdb.auth.lock().await;
         let (client_id, token) = authenticate(st, &mut auth).await?;
@@ -146,9 +147,9 @@ async fn query(st: &AppState, endpoint: &str, body: &str) -> Result<Value, Strin
             attempt += 1;
             continue;
         }
-        if code == 401 && attempt < 1 {
+        if code == 401 && !refreshed {
             auth.token = None;
-            attempt += 1;
+            refreshed = true;
             continue;
         }
         if !res.status().is_success() {
@@ -315,7 +316,7 @@ pub async fn fetch_all(st: &AppState, only_missing: bool, only: Option<&std::col
                 }
             }
             // A title given its console to tell it apart ("Twilight Princess (Wii)", "Mario Kart World (Recomp)") is searched without it
-            let name = title.strip_suffix(&format!(" ({platform})")).unwrap_or(title);
+            let name = crate::text::game_name(title, platform);
             let rows = search(st, &search_title(name), Some(platform), 10).await?;
             match best_match(name, &rows) {
                 Some(row) => apply(st, title, row).await.map(Some),

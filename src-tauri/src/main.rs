@@ -753,7 +753,14 @@ fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
                 Db::default()
             }
         },
-        Err(_) => Db::default(),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Db::default(),
+        // There but unreadable (not UTF-8, locked): kept aside the same way
+        Err(e) => {
+            let backup = db_file.with_extension(format!("unreadable-{}.json", chrono::Utc::now().format("%Y%m%d-%H%M%S")));
+            let _ = std::fs::copy(&db_file, &backup);
+            eprintln!("[library] {} could not be read ({e}); a copy was kept at {}", db_file.display(), backup.display());
+            Db::default()
+        }
     };
     let http = reqwest::Client::builder()
         .user_agent(compat::USER_AGENT)

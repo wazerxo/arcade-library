@@ -100,7 +100,7 @@ async fn for_azahar(st: &AppState, title_id: Option<&str>, name: &str) -> Result
     let id = title_id.unwrap_or("").to_uppercase();
     let list = azahar_list(st).await?;
     let entries = list.as_array().cloned().unwrap_or_default();
-    let mut entry = entries.iter().find(|e| e["releases"].as_array().is_some_and(|rs| rs.iter().any(|r| js_string(&r["id"]).to_uppercase() == id)));
+    let mut entry = entries.iter().find(|e| e["releases"].as_array().is_some_and(|rs| rs.iter().any(|r| !id.is_empty() && js_string(&r["id"]).to_uppercase() == id)));
     if entry.is_none() && !name.is_empty() {
         let mut best: Option<(&Value, f64)> = None;
         for e in &entries {

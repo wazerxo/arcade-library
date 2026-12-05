@@ -17,6 +17,19 @@ re!(MARKS, "[™®©]");
 re!(SPACES, r"\s+");
 re!(NON_WORD, r"[^a-z0-9]+");
 
+/// A title without the console Arcade added to tell same-named games apart: "Twilight Princess (Wii)",
+/// "Mario Kart Wii (Wii 2)", "Tetris (Game Boy)" -> the game's own name, for looking it up.
+pub fn game_name<'a>(title: &'a str, platform: &str) -> &'a str {
+    let Some(rest) = title.strip_suffix(')') else { return title };
+    let Some(at) = rest.rfind(&format!(" ({platform}")) else { return title };
+    let tail = &rest[at + platform.len() + 2..];
+    if tail.is_empty() || (tail.starts_with(' ') && tail[1..].chars().all(|c| c.is_ascii_digit()) && tail.len() > 1) {
+        &title[..at]
+    } else {
+        title
+    }
+}
+
 /// "Legend of Zelda, The - A Link Between Worlds" -> "The Legend of Zelda: A Link Between Worlds"
 pub fn search_title(title: &str) -> String {
     let t = ARTICLE.replacen(title, 1, "$2 $1");
@@ -156,5 +169,20 @@ mod tests {
         assert_eq!(p[0]["title"], "Black screen");
         assert_eq!(p[0]["detail"], "The game shows a black screen.");
         assert_eq!(p[1]["detail"], "Runs slow.");
+    }
+}
+
+#[cfg(test)]
+mod game_name_tests {
+    #[test]
+    fn strips_the_added_console() {
+        use super::game_name;
+        assert_eq!(game_name("The Legend of Zelda: Twilight Princess (Wii)", "Wii"), "The Legend of Zelda: Twilight Princess");
+        assert_eq!(game_name("Mario Kart Wii (Wii 2)", "Wii"), "Mario Kart Wii");
+        assert_eq!(game_name("Tetris (Game Boy)", "Game Boy"), "Tetris");
+        assert_eq!(game_name("Mario Kart World (Recomp)", "Recomp"), "Mario Kart World");
+        assert_eq!(game_name("Wii Sports (Wii Edition)", "Wii"), "Wii Sports (Wii Edition)");
+        assert_eq!(game_name("Pokemon (Wii U)", "Wii"), "Pokemon (Wii U)");
+        assert_eq!(game_name("Mario Party", "Wii"), "Mario Party");
     }
 }

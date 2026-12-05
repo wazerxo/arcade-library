@@ -71,7 +71,7 @@ async fn find_game(st: &AppState, title: &str) -> Result<Option<i64>, String> {
         return Ok(Some(id));
     }
     let info = game.get("info").cloned().unwrap_or(Value::Null);
-    let name = info["name"].as_str().filter(|n| !n.is_empty()).map(String::from).unwrap_or_else(|| search_title(game.title()));
+    let name = info["name"].as_str().filter(|n| !n.is_empty()).map(String::from).unwrap_or_else(|| search_title(crate::text::game_name(game.title(), game.platform())));
     let year: Option<i32> = info["released"].as_str().and_then(|r| r.get(..4)?.parse().ok());
     let found = data(&request(st, &format!("/search/autocomplete/{}", enc(&name))).await?);
     let mut best: Option<(i64, f64)> = None;

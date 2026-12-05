@@ -177,7 +177,7 @@ pub async fn search(st: &AppState, title: &str, query: Option<&str>) -> Result<V
     let game = st.db().game(title).cloned().ok_or("Game not found in library.")?;
     let name = query.map(str::trim).filter(|q| !q.is_empty()).map(String::from).unwrap_or_else(|| {
         let n = game.get("info").and_then(|i| i["name"].as_str()).filter(|n| !n.is_empty()).map(String::from);
-        n.unwrap_or_else(|| text::search_title(game.title()))
+        n.unwrap_or_else(|| text::search_title(text::game_name(game.title(), game.platform())))
     });
     let name = plain_name(&name);
     let words = search_words(&name);

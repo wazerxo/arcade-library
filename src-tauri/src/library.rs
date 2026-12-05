@@ -278,13 +278,13 @@ fn recomp_game(found: &[Game], r: &recomp::Recomp, title: &str, igdb_of: &HashMa
         let hits: Vec<usize> = consoles.iter().copied().filter(|&i| fits(&found[i])).collect();
         let on_origin = |i: usize| r.origin.as_deref() == Some(found[i].platform());
         let in_library = |i: usize| have.contains(&key(&found[i]));
-        // The game on the recomp's own console, one already in the library first
+        // A game already in the library first (a new one may wait to be picked), on the recomp's own console first
         let best = hits
             .iter()
             .copied()
             .find(|&i| on_origin(i) && in_library(i))
-            .or_else(|| hits.iter().copied().find(|&i| on_origin(i)))
             .or_else(|| hits.iter().copied().find(|&i| in_library(i)))
+            .or_else(|| hits.iter().copied().find(|&i| on_origin(i)))
             .or_else(|| hits.iter().copied().find(|&i| retro::by_platform(found[i].platform()).is_none()))
             .or(hits.first().copied());
         if best.is_some() {
@@ -716,7 +716,7 @@ pub fn launch(app: &AppHandle, st: &Arc<AppState>, title: &str, choice: Option<&
         if let Some(launcher) = recomp::launcher(&db.emulator("Recomp Launcher")).filter(|_| recomp::launcher_has(&st.app_data, &id)) {
             let mut command = Command::new(&launcher);
             command.args(["--play", &id]).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
-            if let Some(dir) = launcher.parent() {
+            if let Some(dir) = launcher.parent().filter(|d| !d.as_os_str().is_empty()) {
                 command.current_dir(dir);
             }
             let mut child = command.spawn().map_err(|e| format!("Could not start Recomp Launcher: {e}"))?;
@@ -773,7 +773,7 @@ pub fn launch(app: &AppHandle, st: &Arc<AppState>, title: &str, choice: Option<&
     };
     let mut command = Command::new(&executable);
     command.args(&args).envs(env).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
-    if let Some(dir) = Path::new(&executable).parent() {
+    if let Some(dir) = Path::new(&executable).parent().filter(|d| !d.as_os_str().is_empty()) {
         command.current_dir(dir);
     }
     let mut child = command.spawn().map_err(|e| format!("Could not launch the emulator: {e}"))?;
