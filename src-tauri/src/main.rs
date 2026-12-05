@@ -326,8 +326,7 @@ async fn save_library(st: St<'_>, data: Value) -> Res<()> {
         let stored = at.and_then(|i| db.games.get_mut(i));
         match stored {
             Some(stored) => {
-                stored.set("title", item.title());
-                stored.set("platform", item.platform());
+                // Title and console are the scan's (the page never changes them), so an old copy can't undo a rename
                 stored.set("favorite", item.flag("favorite"));
                 let cover = if item.flag("cover") { item.str("cover").to_string() } else { stored.str("cover").to_string() };
                 stored.set("cover", cover);
@@ -340,7 +339,9 @@ async fn save_library(st: St<'_>, data: Value) -> Res<()> {
                     stored.set("path", p);
                 }
             }
-            None => db.games.push(item),
+            // A game the library no longer has (a scan or a delete took it out while the page still showed it)
+            // stays out: the page never adds games itself, scans do.
+            None => {}
         }
     }
     st.write(&db);

@@ -314,7 +314,8 @@ pub async fn fetch_all(st: &AppState, only_missing: bool, only: Option<&std::col
                     return apply(st, title, row).await.map(Some);
                 }
             }
-            let name = title.strip_suffix(" (Recomp)").unwrap_or(title);
+            // A title given its console to tell it apart ("Twilight Princess (Wii)", "Mario Kart World (Recomp)") is searched without it
+            let name = title.strip_suffix(&format!(" ({platform})")).unwrap_or(title);
             let rows = search(st, &search_title(name), Some(platform), 10).await?;
             match best_match(name, &rows) {
                 Some(row) => apply(st, title, row).await.map(Some),

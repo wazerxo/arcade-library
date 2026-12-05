@@ -238,10 +238,13 @@ fn find_games(db: &Db, app_data: &Path) -> Vec<Game> {
 fn attach_recomps(found: &mut Vec<Game>, recomps: Vec<recomp::Recomp>, db: &Db) {
     // IGDB ids of the games already in the library, by file
     let igdb_of: HashMap<String, i64> = db.games.iter().filter_map(|g| Some((path_key(g.path()?), g.get("info")?.get("igdbId").and_then(crate::db::as_int)?))).collect();
+    // Games skipped when they were found never reach the library, so a recomp joining one would show nowhere
+    let skipped = skipped_paths(db);
+    let have: HashSet<String> = db.games.iter().filter_map(|g| g.path().map(path_key)).collect();
     for r in recomps {
         let from_dump = r.source.as_deref().map(|s| if s.is_dir() || s.extension().is_none() { clean_dir(s) } else { clean_title(s) });
         let title = [r.game.clone(), from_dump, Some(r.label.clone())].into_iter().flatten().find(|t| !t.is_empty()).unwrap_or_else(|| r.id.clone());
-        match recomp_game(found, &r, &title, &igdb_of) {
+        match recomp_game(found, &r, &title, &igdb_of, &skipped, &have) {
             Some(i) => {
                 let mut list = found[i].get("recomps").and_then(Value::as_array).cloned().unwrap_or_default();
                 list.push(r.to_value());
@@ -261,22 +264,27 @@ fn attach_recomps(found: &mut Vec<Game>, recomps: Vec<recomp::Recomp>, db: &Db) 
 
 /// The console game a recomp is for: the dump it was built from, else the same IGDB game, else the same name.
 /// When several games fit, the one on the recomp's own console wins, then one Arcade plays without RetroArch.
-fn recomp_game(found: &[Game], r: &recomp::Recomp, title: &str, igdb_of: &HashMap<String, i64>) -> Option<usize> {
+fn recomp_game(found: &[Game], r: &recomp::Recomp, title: &str, igdb_of: &HashMap<String, i64>, skipped: &HashSet<String>, have: &HashSet<String>) -> Option<usize> {
     let key = |g: &Game| g.path().map(path_key).unwrap_or_default();
     let named = |t: &str| crate::text::norm(&crate::text::search_title(t));
-    let consoles: Vec<usize> = (0..found.len()).filter(|&i| found[i].platform() != recomp::PLATFORM).collect();
+    let consoles: Vec<usize> = (0..found.len()).filter(|&i| found[i].platform() != recomp::PLATFORM && !skipped.contains(&key(&found[i]))).collect();
     let source = r.source.as_deref().map(|s| path_key(&s.to_string_lossy()));
     let tiers: [Box<dyn Fn(&Game) -> bool>; 3] = [
         Box::new(|g| source.as_ref().is_some_and(|s| *s == key(g))),
         Box::new(|g| r.igdb.is_some() && igdb_of.get(&key(g)) == r.igdb.as_ref()),
-        Box::new(|g| named(g.title()) == named(title)),
+        Box::new(|g| !named(title).is_empty() && named(g.title()) == named(title)), // a title of only non-Latin letters normalizes to ""
     ];
     for fits in tiers {
         let hits: Vec<usize> = consoles.iter().copied().filter(|&i| fits(&found[i])).collect();
+        let on_origin = |i: usize| r.origin.as_deref() == Some(found[i].platform());
+        let in_library = |i: usize| have.contains(&key(&found[i]));
+        // The game on the recomp's own console, one already in the library first
         let best = hits
             .iter()
             .copied()
-            .find(|&i| r.origin.as_deref() == Some(found[i].platform()))
+            .find(|&i| on_origin(i) && in_library(i))
+            .or_else(|| hits.iter().copied().find(|&i| on_origin(i)))
+            .or_else(|| hits.iter().copied().find(|&i| in_library(i)))
             .or_else(|| hits.iter().copied().find(|&i| retro::by_platform(found[i].platform()).is_none()))
             .or(hits.first().copied());
         if best.is_some() {
@@ -434,7 +442,7 @@ pub fn scan_roms(st: &AppState, db: &mut Db, accept: Accept) -> Scan {
                     }
                 }
                 // A title made unique when it was added ("Tetris (Game Boy)", "Mario Kart World (Recomp)") stays as it was
-                if titled_by_platform(g.platform()) && old.title().starts_with(g.title()) {
+                if (titled_by_platform(g.platform()) && old.title().starts_with(g.title())) || old.title().starts_with(&format!("{} ({}", g.title(), g.platform())) {
                     m.set("title", old.title());
                 }
                 result.push(m);
@@ -475,18 +483,29 @@ fn titled_by_platform(platform: &str) -> bool {
     platform == recomp::PLATFORM || retro::by_platform(platform).is_some()
 }
 
-/// Games are known by their title, so a new RetroArch game or recomp whose title another game already has gets
-/// its console added: "Tetris (Game Boy)", "Mario Kart World (Recomp)".
+/// Games are known by their title, so a game whose title another game already has gets its console added:
+/// "Tetris (Game Boy)", "Mario Kart World (Recomp)", "The Legend of Zelda: Twilight Princess (Wii)".
+/// The game that had the title first keeps it (its favourites, collections and Recent follow the title):
+/// a newly added game is renamed before one already in the library, a RetroArch game or recomp before the rest.
 fn unique_titles(games: &mut [Game], added: &HashSet<usize>) {
-    let mut count: HashMap<String, usize> = HashMap::new();
-    for g in games.iter() {
-        *count.entry(g.title().to_lowercase()).or_default() += 1;
+    let mut groups: HashMap<String, Vec<usize>> = HashMap::new();
+    for (i, g) in games.iter().enumerate() {
+        groups.entry(g.title().to_lowercase()).or_default().push(i);
     }
-    for i in added {
-        let g = &mut games[*i];
-        let (title, platform) = (g.title().to_string(), g.platform().to_string());
-        if count.get(&title.to_lowercase()).is_some_and(|n| *n > 1) && titled_by_platform(&platform) {
-            g.set("title", format!("{title} ({platform})"));
+    let mut taken: HashSet<String> = groups.keys().cloned().collect();
+    let mut groups: Vec<Vec<usize>> = groups.into_values().filter(|list| list.len() > 1).collect();
+    groups.sort();
+    for mut list in groups {
+        list.sort_by_key(|i| (added.contains(i), titled_by_platform(games[*i].platform()), *i));
+        for &i in &list[1..] {
+            // Two copies on the same console: "Mario Kart Wii (Wii)", "Mario Kart Wii (Wii 2)"
+            let mut name = format!("{} ({})", games[i].title(), games[i].platform());
+            let mut n = 2;
+            while !taken.insert(name.to_lowercase()) {
+                name = format!("{} ({} {n})", games[i].title(), games[i].platform());
+                n += 1;
+            }
+            games[i].set("title", name);
         }
     }
 }
@@ -628,32 +647,41 @@ pub fn details(db: &Db, title: &str) -> Value {
 /// After a recomp starts through Recomp Launcher, its playtime is read again whenever the launcher saves its
 /// library (it does when the game closes), for up to 12 hours, so the game page and Recent stay current.
 fn follow_launcher_playtime(app: AppHandle, st: Arc<AppState>) {
-    static FOLLOWING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
-    use std::sync::atomic::Ordering;
+    use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+    static FOLLOWING: AtomicBool = AtomicBool::new(false);
+    // Until when (Unix seconds): each recomp started moves it 12 hours on, also while already following
+    static UNTIL: AtomicU64 = AtomicU64::new(0);
+    let unix = || std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs());
     let Some(file) = recomp::library_file(&st.app_data) else { return };
+    UNTIL.store(unix() + 12 * 3600, Ordering::SeqCst);
     if FOLLOWING.swap(true, Ordering::SeqCst) {
         return;
     }
     let changed_at = move || fs::metadata(&file).and_then(|m| m.modified()).ok();
     std::thread::spawn(move || {
         let mut seen = changed_at();
-        let until = Instant::now() + std::time::Duration::from_secs(12 * 3600);
-        while Instant::now() < until {
-            std::thread::sleep(std::time::Duration::from_secs(15));
-            let now = changed_at();
-            if now == seen {
-                continue;
-            }
-            seen = now;
-            let mut db = st.db();
-            if import_playtime(&st, &mut db) {
-                st.write(&db);
-                for g in db.games.iter().filter(|g| g.contains_key("recompSeconds")) {
-                    let _ = app.emit("arcade:playtime", playtime_update(g, &db.recent));
+        loop {
+            while unix() < UNTIL.load(Ordering::SeqCst) {
+                std::thread::sleep(std::time::Duration::from_secs(15));
+                let now = changed_at();
+                if now == seen {
+                    continue;
+                }
+                seen = now;
+                let mut db = st.db();
+                if import_playtime(&st, &mut db) {
+                    st.write(&db);
+                    for g in db.games.iter().filter(|g| g.contains_key("recompSeconds")) {
+                        let _ = app.emit("arcade:playtime", playtime_update(g, &db.recent));
+                    }
                 }
             }
+            FOLLOWING.store(false, Ordering::SeqCst);
+            // A recomp started just as the time ran out: keep following
+            if unix() >= UNTIL.load(Ordering::SeqCst) || FOLLOWING.swap(true, Ordering::SeqCst) {
+                break;
+            }
         }
-        FOLLOWING.store(false, Ordering::SeqCst);
     });
 }
 
@@ -1064,5 +1092,44 @@ mod tests {
         assert_eq!(ids(&found[3]), ["savagewind"]); // by name
         assert_eq!((found[4].title(), found[4].platform()), ("Some PC Port", recomp::PLATFORM)); // its own game
         assert_eq!(ids(&found[4]), ["alone"]);
+
+        // The Switch 2 Ocarina skipped (never added): Longshot joins the N64 one instead of vanishing with it
+        for g in found.iter_mut() {
+            g.remove("recomps");
+        }
+        found.truncate(4);
+        skip_paths(&mut db, &["/roms/switch 2/oot.nup".to_string()]);
+        attach_recomps(&mut found, vec![recomp("longshot", Some("The Legend of Zelda: Ocarina of Time"), Some(405460), Some("Switch 2"), None)], &db);
+        assert_eq!(ids(&found[0]), ["longshot"]);
+        assert!(ids(&found[1]).is_empty());
+    }
+
+    #[test]
+    fn same_titles_get_their_console() {
+        let game = |title: &str, platform: &str| new_game(title.into(), platform, Path::new(&format!("/roms/{platform}/{title}")));
+        let mut games = vec![
+            game("The Legend of Zelda: Twilight Princess", "GameCube"),
+            game("Tetris", "Game Boy"),
+            game("The Legend of Zelda: Twilight Princess", "Wii"),
+            game("Tetris", "Switch"),
+            game("Mario Kart Wii", "Wii"),
+            game("Mario Kart Wii", "Wii"),
+            game("Mario Kart Wii", "Wii"),
+        ];
+        // Tetris for Switch is new; the Game Boy one was already there, but RetroArch games give way first
+        unique_titles(&mut games, &[3].into_iter().collect());
+        let titles: Vec<&str> = games.iter().map(|g| g.title()).collect();
+        assert_eq!(
+            titles,
+            [
+                "The Legend of Zelda: Twilight Princess",
+                "Tetris",
+                "The Legend of Zelda: Twilight Princess (Wii)",
+                "Tetris (Switch)",
+                "Mario Kart Wii",
+                "Mario Kart Wii (Wii)",
+                "Mario Kart Wii (Wii 2)"
+            ]
+        );
     }
 }
