@@ -90,6 +90,7 @@
     if (byHand) $u('update-status').textContent = 'Checking…';
     try {
       const info = await window.arcade.updateCheck();
+      if (installing) return; // Update now was pressed while this check was on its way
       // A version the player skipped stays quiet on startup; checking by hand still offers it
       if (info && !byHand && info.version === skipped()) return;
       if (info && !byHand) { show(info); if (!notesDialog.open) showNotes(info.version, info.notes, false); return; }

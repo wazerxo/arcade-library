@@ -6,7 +6,7 @@ const MON=['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','De
 const statPeriod=(()=>{const now=new Date(),p={mode:'year',y:now.getFullYear(),m:now.getMonth()};try{Object.assign(p,JSON.parse(localStorage.getItem('arcade.statsPeriod'))||{})}catch{}return p})();
 let statChosen=false; // true once a view is picked this run
 let statConsoles; // the Stats page's console dropdown, made on the first render
-function fh(s){return s<60?(s>0?'<1 min':'0 min'):s<3600?Math.round(s/60)+' min':(s>=360000?Math.round(s/3600):(s/3600).toFixed(1).replace(/\.0$/,''))+' h'}
+function fh(s){return s<60?(s>0?'<1 min':'0 min'):s<3600?Math.floor(s/60)+' min':(s>=360000?Math.round(s/3600):(s/3600).toFixed(1).replace(/\.0$/,''))+' h'}
 const dayKey=d=>`${d.getFullYear()}-${d.getMonth()}-${d.getDate()}`;
 const shortDate=d=>`${MON[d.getMonth()]} ${d.getDate()}${d.getFullYear()!==new Date().getFullYear()?`, ${d.getFullYear()}`:''}`;
 
@@ -21,7 +21,7 @@ function statSummary(ss,[a,b],all){
   const by=new Map(),days=new Map(),plat=new Map();let count=0,dated=0;
   for(const x of ss){if(x.t<a||x.t>=b)continue;count++;dated+=x.s;const o=by.get(x.g)||{g:x.g,s:0,n:0,last:x.t};o.s+=x.s;o.n++;if(x.t>o.last)o.last=x.t;by.set(x.g,o);const k=dayKey(x.t);days.set(k,(days.get(k)||0)+x.s)}
   let undated=0;
-  if(all)for(const g of games){if(!gameConsoles(g).some(statConsoles.shows))continue;const full=playSeconds(g);if(full<=0)continue;const o=by.get(g)||{g,s:0,n:0,last:g.lastPlayed?new Date(g.lastPlayed):null};if(full>o.s){undated+=full-o.s;o.s=full}by.set(g,o)}
+  if(all)for(const g of games){if(!gameConsoles(g).some(statConsoles.shows))continue;const full=playSeconds(g);if(full<=0)continue;const o=by.get(g)||{g,s:0,n:0,last:g.lastPlayed?new Date(g.lastPlayed):null};if(full>o.s){undated+=full-o.s;o.s=full}const lp=new Date(g.lastPlayed||NaN);if(!isNaN(lp)&&(!o.last||lp>o.last))o.last=lp;/* an emulator or recomp may have played it after Arcade's last session */by.set(g,o)}
   const list=[...by.values()].filter(o=>o.s>0).sort((p,q)=>q.s-p.s);
   for(const o of list)plat.set(o.g.platform,(plat.get(o.g.platform)||0)+o.s);
   return{list,days,count,dated,undated,total:dated+undated,plat:[...plat].sort((p,q)=>q[1]-p[1])};

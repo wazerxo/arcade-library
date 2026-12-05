@@ -83,7 +83,7 @@
   try { spinning = localStorage.getItem('arcade.discSpin') !== '0'; } catch {}
   let ry = -28, rx = 8, zoom = 1, mediaZoom = 1, flipped = false, size = { w: 0, h: 0, d: 0 };
   let art = {}, natural = {}, status = '', statusError = false, artBusy = false;
-  let spread = 0, turning = false, bookZoom = 1, pickResults = null, pickBusy = false, manualBusy = null;
+  let spread = 0, turning = false, bookZoom = 1, bookPan = { x: 0, y: 0 }, pickResults = null, pickBusy = false, manualBusy = null, resetRun = 0;
 
   // ---------- Which case, and what goes on it ----------
   function specFor(game) {
@@ -282,6 +282,7 @@
   function setMode(next) {
     // The manual picker is a detour: what it returns to is kept, and it is never returned to itself
     if (next !== mode && mode !== 'pick') from = mode;
+    endDrag(); // a drag still held when the mode changes ends with it
     mode = next;
     const c = el('inspect-case');
     c.classList.toggle('open', ['open', 'media'].includes(mode) || (mode === 'manual' || mode === 'pick') && from !== 'closed');
@@ -348,7 +349,7 @@
     if (mode === 'closed') { toggleOpen(); setTimeout(readManual, 650); return; }
     spread = 0;
     bookZoom = 1;
-    el('inspect-zoomer').style.transformOrigin = '';
+    bookPan = { x: 0, y: 0 };
     setMode('manual');
     renderBook();
   }
@@ -374,11 +375,16 @@
       book.classList.toggle('at-cover', spread === 0);
       book.classList.toggle('at-end', r >= g.manual.pages.length);
       book.innerHTML = `<div class="page left${l < 0 ? ' blank' : ''}">${pageHTML(l)}</div><div class="page right${r >= g.manual.pages.length ? ' blank' : ''}">${pageHTML(r)}</div>`;
-      el('inspect-zoomer').style.transform = `scale(${bookZoom})`;
+      zoomBook();
       caption();
     };
     if (first && !natural[first]) loadSize(first).then(draw);
     draw();
+  }
+  function zoomBook() {
+    const z = el('inspect-zoomer');
+    z.style.transformOrigin = '0 0';
+    z.style.transform = `translate(${bookPan.x}px, ${bookPan.y}px) scale(${bookZoom})`;
   }
   function turnPage(dir) {
     if (mode !== 'manual' || turning) return;
@@ -565,10 +571,14 @@
     e.preventDefault();
     const step = e.deltaY < 0 ? 1.1 : 1 / 1.1;
     if (mode === 'manual') {
+      // Zooms toward the pointer: the spot under it stays under it, and the book never leaves its own place
+      // (from its place before zooming, not its on-screen box, which is mid-animation while zooming quickly)
+      const z = el('inspect-zoomer'), p = z.offsetParent?.getBoundingClientRect() || { left: 0, top: 0 }, old = bookZoom;
       bookZoom = Math.max(1, Math.min(3, bookZoom * step));
-      const z = el('inspect-zoomer'), r = z.getBoundingClientRect();
-      if (bookZoom > 1) z.style.transformOrigin = `${((e.clientX - r.left) / r.width) * 100}% ${((e.clientY - r.top) / r.height) * 100}%`;
-      z.style.transform = `scale(${bookZoom})`;
+      const w = z.offsetWidth, h = z.offsetHeight, left = p.left + z.offsetLeft, top = p.top + z.offsetTop;
+      const pan = (at, base, moved, size) => Math.max(size - size * bookZoom, Math.min(0, at - base - (at - base - moved) * bookZoom / old));
+      bookPan = bookZoom === 1 ? { x: 0, y: 0 } : { x: pan(e.clientX, left, bookPan.x, w), y: pan(e.clientY, top, bookPan.y, h) };
+      zoomBook();
     } else if (mode === 'media') {
       mediaZoom = Math.max(.6, Math.min(1.8, mediaZoom * step));
       el('inspect-media-flip').parentElement.style.setProperty('--zoom', mediaZoom);
@@ -602,8 +612,10 @@
     mediaZoom = 1;
     el('inspect-media-flip').parentElement.style.setProperty('--zoom', 1);
     if (!spin) return;
+    const run = ++resetRun; // pressing R again takes over from the turn still going
     const turn = 24000, from = Number(spin.currentTime) || 0, past = from % turn, to = from - past + (past > turn / 2 ? turn : 0), start = performance.now();
     const step = now => {
+      if (run !== resetRun || mode !== 'media') return;
       const t = Math.min(1, (now - start) / 450), ease = 1 - (1 - t) ** 3;
       spin.currentTime = from + (to - from) * ease;
       if (t < 1) requestAnimationFrame(step);
@@ -634,9 +646,11 @@
     if (mode === 'closed' && (k === 'arrowright' || k === 'arrowleft')) { e.preventDefault(); ry += k === 'arrowright' ? 45 : -45; turn(); return; }
     if (mode === 'closed' && (k === 'arrowup' || k === 'arrowdown')) { e.preventDefault(); rx = Math.max(-40, Math.min(40, rx + (k === 'arrowup' ? 12 : -12))); turn(); return; }
     if (k === '+' || k === '=' || k === '-') { stage.dispatchEvent(new WheelEvent('wheel', { deltaY: k === '-' ? 1 : -1, clientX: innerWidth / 2, clientY: innerHeight / 2, cancelable: true })); return; }
-    if (k === 'enter' && mode === 'closed') { toggleOpen(); return; }
+    if (k === 'enter' && mode === 'closed' && !e.target.closest('button')) { toggleOpen(); return; } // a focused button clicks itself
     const action = actions[k];
-    if (action && k !== 'esc' && !(k === 'c' && mode !== 'manual')) { e.preventDefault(); action(); }
+    // Reading or choosing a manual takes only its own keys (P doesn't start the game, M doesn't reopen the cover)
+    const own = mode === 'manual' || mode === 'pick' ? KEYS[mode]().map(([key]) => key) : null;
+    if (action && k !== 'esc' && !(k === 'c' && mode !== 'manual') && (!own || own.includes(k))) { e.preventDefault(); action(); }
   });
   addEventListener('resize', () => { if (!dlg.open) return; layout(); if (mode === 'manual') renderBook(); });
 

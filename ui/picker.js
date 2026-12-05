@@ -67,7 +67,8 @@
     const q = el('pick-search').value.trim().toLowerCase();
     return q ? list.filter(g => g.title.toLowerCase().includes(q)) : of(current);
   }
-  function draw() {
+  // list: false keeps the rows as they are (a tick only changes the counts), so focus and scroll stay put
+  function draw(withList = true) {
     const q = el('pick-search').value.trim();
     el('pick-consoles').innerHTML = consolesOf().map(p => {
       const all = of(p), picked = all.filter(g => chosen.has(g.path)).length;
@@ -77,9 +78,11 @@
         <span>${esc(p)}</span><small>${picked ? `${num(picked)} / ` : ''}${num(all.length)}</small></button>`;
     }).join('');
     const rows = shown();
-    el('pick-list').innerHTML = rows.slice(0, SHOW).map(g => `<label class="pick-row"><input type="checkbox" data-path="${esc(g.path)}" ${chosen.has(g.path) ? 'checked' : ''}><span>${esc(g.title)}</span>${q ? `<small>${esc(g.platform)}</small>` : ''}</label>`).join('')
-      + (rows.length > SHOW ? `<p class="pick-more">${num(rows.length - SHOW)} more — search to find them, or use “Tick all ${num(rows.length)}”.</p>` : '')
-      + (rows.length ? '' : '<p class="pick-more">No game matches.</p>');
+    if (withList) {
+      el('pick-list').innerHTML = rows.slice(0, SHOW).map(g => `<label class="pick-row"><input type="checkbox" data-path="${esc(g.path)}" ${chosen.has(g.path) ? 'checked' : ''}><span>${esc(g.title)}</span>${q ? `<small>${esc(g.platform)}</small>` : ''}</label>`).join('')
+        + (rows.length > SHOW ? `<p class="pick-more">${num(rows.length - SHOW)} more — search to find them, or use “Tick all ${num(rows.length)}”.</p>` : '')
+        + (rows.length ? '' : '<p class="pick-more">No game matches.</p>');
+    }
     const allOn = rows.length > 0 && rows.every(g => chosen.has(g.path));
     el('pick-toggle-shown').textContent = allOn ? `UNTICK ALL ${num(rows.length)}` : `TICK ALL ${num(rows.length)}`;
     el('pick-toggle-shown').disabled = !rows.length;
@@ -101,7 +104,7 @@
     const skip = from === 'scan' ? list.filter(g => !keep.has(g.path)).map(g => g.path) : [];
     try {
       const result = await window.arcade.scanAdd(paths, skip);
-      games = result.games;
+      takeScan(result);
       render();
       renderSidebar?.();
       dlg.close();
@@ -130,7 +133,7 @@
     if (c) { current = c.dataset.console; el('pick-search').value = ''; draw(); el('pick-list').scrollTop = 0; return; }
     if (!b) return;
     const what = b.dataset.pick;
-    if (what === 'close') dlg.close();
+    if (what === 'close') { if (!busy) dlg.close(); } // not while the games are being added
     else if (what === 'choose') show('main');
     else if (what === 'all') add(list.map(g => g.path));
     else if (what === 'add') add([...chosen]);
@@ -144,10 +147,9 @@
     const p = e.target.dataset?.path;
     if (p === undefined) return;
     e.target.checked ? chosen.add(p) : chosen.delete(p);
-    const keep = el('pick-list').scrollTop;
-    draw();
-    el('pick-list').scrollTop = keep;
+    draw(false);
   });
+  dlg.addEventListener('cancel', e => { if (busy) e.preventDefault(); });
   let typing = 0;
   el('pick-search').addEventListener('input', () => { clearTimeout(typing); typing = setTimeout(draw, 120); });
 

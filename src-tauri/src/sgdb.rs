@@ -233,6 +233,7 @@ pub async fn pick(st: &AppState, title: &str, hero_id: &Value) -> Result<Value, 
             g.set("hero", "");
             g.set("heroSource", "");
             g.set("heroPinned", true);
+            g.remove("heroMiss"); // the player chose no banner: nothing is missing
         });
     }
     let wanted = as_int(hero_id);

@@ -66,8 +66,8 @@ pub fn sfo_values(dir: &Path) -> HashMap<String, String> {
     let read = || -> Option<HashMap<String, String>> {
         let file = [dir.join("PS3_GAME").join("PARAM.SFO"), dir.join("PARAM.SFO")].into_iter().find(|p| p.is_file())?;
         let b = fs::read(file).ok()?;
-        let u32_at = |o: usize| b.get(o..o + 4).map(|x| u32::from_le_bytes(x.try_into().unwrap()) as usize);
-        let u16_at = |o: usize| b.get(o..o + 2).map(|x| u16::from_le_bytes(x.try_into().unwrap()) as usize);
+        let u32_at = |o: usize| b.get(o..o.checked_add(4)?).map(|x| u32::from_le_bytes(x.try_into().unwrap()) as usize);
+        let u16_at = |o: usize| b.get(o..o.checked_add(2)?).map(|x| u16::from_le_bytes(x.try_into().unwrap()) as usize);
         if b.get(..4) != Some(b"\0PSF") {
             return None;
         }
@@ -76,9 +76,11 @@ pub fn sfo_values(dir: &Path) -> HashMap<String, String> {
         for i in 0..count.min(64) {
             let e = 0x14 + i * 16;
             let (key_off, len, data_off) = (u16_at(e)?, u32_at(e + 4)?, u32_at(e + 12)?);
-            let key = b.get(keys + key_off..)?;
+            // Offsets from the file, added with checks: a broken file can't overflow them
+            let key = b.get(keys.checked_add(key_off)?..)?;
             let key = &key[..key.iter().position(|&c| c == 0)?];
-            let value = b.get(data + data_off..data + data_off + len)?;
+            let start = data.checked_add(data_off)?;
+            let value = b.get(start..start.checked_add(len)?)?;
             let text = String::from_utf8_lossy(value).trim_end_matches('\0').trim().to_string();
             values.insert(String::from_utf8_lossy(key).into_owned(), text);
         }
@@ -90,7 +92,8 @@ pub fn sfo_values(dir: &Path) -> HashMap<String, String> {
 /// The title and title ID in a PS3 game's PARAM.SFO.
 pub fn param_sfo(dir: &Path) -> Option<(String, String)> {
     let mut values = sfo_values(dir);
-    let title = values.remove("TITLE").filter(|t| !t.is_empty())?;
+    // Some titles are split over two lines: made one line, with single spaces
+    let title = values.remove("TITLE").map(|t| t.split_whitespace().collect::<Vec<_>>().join(" ")).filter(|t| !t.is_empty())?;
     Some((title, values.remove("TITLE_ID").unwrap_or_default()))
 }
 
@@ -414,6 +417,11 @@ pub struct Scan {
     pub games: Vec<Game>,
     /// New games held back for the player to pick from
     pub pending: Vec<Game>,
+    /// Recently played, as the emulators' playtime records left it
+    pub recent: Vec<String>,
+    /// Favourites and collections, which follow a game whose title the scan changed
+    pub favorites: Vec<Value>,
+    pub collections: Vec<Value>,
 }
 
 pub fn skipped_paths(db: &Db) -> HashSet<String> {
@@ -498,10 +506,44 @@ pub fn scan_roms(st: &AppState, db: &mut Db, accept: Accept) -> Scan {
         }
     }
     unique_titles(&mut result, &added);
+    follow_renames(db, &result);
     db.games = result;
     import_playtime(st, db);
     st.write(db);
-    Scan { games: db.games.clone(), pending }
+    Scan { games: db.games.clone(), pending, recent: db.recent.clone(), favorites: db.favorites.clone(), collections: db.collections.clone() }
+}
+
+/// A game the scan gave a new title (found by its file): its favourite, collections and place in Recent follow
+/// it, as they're kept by title. Not when another game still has the old title.
+fn follow_renames(db: &mut Db, games: &[Game]) {
+    let before: HashMap<String, &str> = db.games.iter().filter_map(|g| Some((path_key(g.path()?), g.title()))).collect();
+    let titles: HashSet<&str> = games.iter().map(|g| g.title()).collect();
+    let renames: HashMap<String, String> = games
+        .iter()
+        .filter_map(|g| {
+            let old = *before.get(&path_key(g.path()?))?;
+            (old != g.title() && !titles.contains(old)).then(|| (old.to_string(), g.title().to_string()))
+        })
+        .collect();
+    if renames.is_empty() {
+        return;
+    }
+    let renamed = |v: &mut Value| {
+        if let Some(new) = v.as_str().and_then(|t| renames.get(t)) {
+            *v = Value::String(new.clone());
+        }
+    };
+    db.favorites.iter_mut().for_each(renamed);
+    for t in db.recent.iter_mut() {
+        if let Some(new) = renames.get(t.as_str()) {
+            *t = new.clone();
+        }
+    }
+    for c in db.collections.iter_mut() {
+        if let Some(list) = c.get_mut("games").and_then(Value::as_array_mut) {
+            list.iter_mut().for_each(renamed);
+        }
+    }
 }
 
 /// A game's recomps, as they're kept on it.
@@ -741,6 +783,8 @@ pub fn launch(app: &AppHandle, st: &Arc<AppState>, title: &str, choice: Option<&
     let picked = recomps_of(game).into_iter().find(|r| wanted.is_none_or(|w| r["id"] == w)).filter(|_| wanted.is_some() || platform == recomp::PLATFORM);
     let picked = picked.map(|r| (r["id"].as_str().unwrap_or("").to_string(), r["dir"].as_str().unwrap_or("").to_string(), r["program"].as_str().unwrap_or("").to_string()));
     let picked = picked.or_else(|| (platform == recomp::PLATFORM).then(|| (game.str("recompId").to_string(), game.path().unwrap_or("").to_string(), game.str("recompProgram").to_string())));
+    // The game's own file, to find it again when the session ends (a recomp started from it runs from its folder)
+    let own_file = game.path().map(String::from);
     let file = picked.as_ref().map(|(_, dir, _)| Some(dir.as_str())).unwrap_or(game.path());
     let path = match file {
         Some(p) if !p.is_empty() && Path::new(p).exists() => p.to_string(),
@@ -834,7 +878,7 @@ pub fn launch(app: &AppHandle, st: &Arc<AppState>, title: &str, choice: Option<&
         let mut db = st.db();
         st.running.lock().unwrap_or_else(|e| e.into_inner()).remove(&pid);
         // Find the game by its file, in case its title changed while it was running.
-        let index = db.games.iter().position(|g| g.path() == Some(path.as_str())).or_else(|| db.games.iter().position(|g| g.title() == title));
+        let index = db.games.iter().position(|g| own_file.is_some() && g.path() == own_file.as_deref()).or_else(|| db.games.iter().position(|g| g.title() == title));
         if let Some(i) = index {
             let now = iso_now();
             let g = &mut db.games[i];

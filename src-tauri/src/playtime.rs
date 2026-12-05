@@ -161,6 +161,43 @@ fn iso_from_local(text: &str) -> Option<String> {
     time.and_local_timezone(chrono::Local).earliest().map(|t| iso(t.with_timezone(&chrono::Utc)))
 }
 
+/// A .NET TimeSpan as text, "d.hh:mm:ss.fffffff" (the day and fraction parts are optional), in seconds.
+fn timespan_secs(text: &str) -> Option<f64> {
+    let mut parts = text.trim().split(':');
+    let (h, m, s) = (parts.next()?, parts.next()?, parts.next()?);
+    let (days, hours) = match h.split_once('.') {
+        Some((d, h)) => (d.parse::<f64>().ok()?, h.parse::<f64>().ok()?),
+        None => (0.0, h.parse::<f64>().ok()?),
+    };
+    let secs = days * 86400.0 + hours * 3600.0 + m.parse::<f64>().ok()? * 60.0 + s.parse::<f64>().ok()?;
+    (parts.next().is_none() && secs.is_finite() && secs >= 0.0).then_some(secs)
+}
+
+// Ryujinx: games/<title ID>/gui/metadata.json with "timespan_played" (older builds: "time_played" in
+// seconds) and "last_played_utc" (older builds: "last_played" in local time).
+fn read_ryujinx(dir: &Path) -> Records {
+    let mut out = Records::new();
+    let Ok(rd) = fs::read_dir(dir.join("games")) else { return out };
+    for entry in rd.flatten() {
+        let id = entry.file_name().to_string_lossy().to_uppercase();
+        if id.len() != 16 || !id.chars().all(|c| c.is_ascii_hexdigit()) {
+            continue;
+        }
+        let file = entry.path().join("gui").join("metadata.json");
+        let Some(json) = fs::read_to_string(&file).ok().and_then(|t| serde_json::from_str::<Value>(t.trim_start_matches('\u{feff}')).ok()) else { continue };
+        let seconds = json["timespan_played"].as_str().and_then(timespan_secs).or_else(|| json["time_played"].as_f64()).unwrap_or(0.0);
+        let last_played = json["last_played_utc"]
+            .as_str()
+            .and_then(|t| chrono::DateTime::parse_from_rfc3339(t).ok())
+            .map(|t| iso(t.with_timezone(&chrono::Utc)))
+            .or_else(|| json["last_played"].as_str().and_then(iso_from_local));
+        if seconds > 0.0 || last_played.is_some() {
+            out.insert(id, Rec { seconds, last_played });
+        }
+    }
+    out
+}
+
 // RPCS3: GuiConfigs/persistent_settings.dat, an INI file with [Playtime] (title ID = milliseconds)
 // and [LastPlayed] (title ID = date and time).
 fn read_rpcs3(file: &Path) -> Records {
@@ -211,7 +248,7 @@ fn read_lrtl(file: &Path) -> Option<Rec> {
     let json: Value = serde_json::from_str(fs::read_to_string(file).ok()?.trim_start_matches('\u{feff}')).ok()?;
     let mut seconds = 0u64;
     for part in json.get("runtime")?.as_str()?.split(':') {
-        seconds = seconds * 60 + part.trim().parse::<u64>().ok()?;
+        seconds = seconds.checked_mul(60)?.checked_add(part.trim().parse::<u64>().ok()?)?; // a broken log can't overflow
     }
     let last_played = json.get("last_played").and_then(Value::as_str).and_then(iso_from_local);
     Some(Rec { seconds: seconds as f64, last_played })
@@ -320,7 +357,10 @@ pub fn cemu_mlc_dirs(dirs: &[PathBuf]) -> Vec<Option<PathBuf>> {
     for dir in dirs {
         if let Ok(xml) = fs::read_to_string(dir.join("settings.xml")) {
             if let Some(c) = MLC_PATH.captures(&xml) {
-                out.push(Some(PathBuf::from(c[1].trim())));
+                // XML entities (&amp;) decoded, and a relative path is relative to Cemu's folder
+                let raw = c[1].trim();
+                let path = PathBuf::from(quick_xml::escape::unescape(raw).map(|s| s.into_owned()).unwrap_or_else(|_| raw.to_string()));
+                out.push(Some(if path.is_relative() { dir.join(path) } else { path }));
             }
         }
         out.push(Some(dir.join("mlc01")));
@@ -377,6 +417,15 @@ pub fn collect(app_data: &Path, documents: Option<&Path>, emulators: &Map<String
             }
         }
         sources.push((&["Switch", "Switch 2"], records));
+    }
+    // Ryujinx: portable folder beside the program, else its AppData or ~/.config folder
+    let ryujinx = [exe_dir("Switch").map(|d| d.join("portable")), Some(app_data.join("Ryujinx"))]
+        .into_iter()
+        .chain(linux_dirs("config", "Ryujinx", "io.github.ryubing.Ryujinx"));
+    for dir in existing_dirs(ryujinx) {
+        if dir.join("games").is_dir() {
+            sources.push((&["Switch"], read_ryujinx(&dir)));
+        }
     }
 
     // PCSX2 keeps its data in Documents, or next to the program in portable mode (portable.txt can name
@@ -490,6 +539,19 @@ mod tests {
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(&dir).unwrap();
         dir
+    }
+
+    #[test]
+    fn ryujinx_metadata() {
+        assert_eq!(timespan_secs("1.02:03:04.5000000"), Some(93784.5));
+        assert_eq!(timespan_secs("00:10:00"), Some(600.0));
+        let dir = folder("ryujinx");
+        let gui = dir.join("games").join("0100f2c0115b6000").join("gui");
+        fs::create_dir_all(&gui).unwrap();
+        fs::write(gui.join("metadata.json"), r#"{"timespan_played":"02:00:00","last_played_utc":"2026-11-28T21:05:00.123Z"}"#).unwrap();
+        let r = read_ryujinx(&dir);
+        assert_eq!(r["0100F2C0115B6000"].seconds, 7200.0);
+        assert!(r["0100F2C0115B6000"].last_played.is_some());
     }
 
     #[test]

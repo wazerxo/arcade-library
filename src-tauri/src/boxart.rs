@@ -177,7 +177,7 @@ fn progress(app: &tauri::AppHandle, title: &str, stage: &str, done: u64, total: 
 async fn index(st: &Arc<AppState>, app: &tauri::AppHandle, title: &str) -> Result<Arc<LbIndex>, String> {
     let mut slot = st.lb_index.lock().await;
     let file = st.cache_dir.join("launchbox-index.json");
-    let age = std::fs::metadata(&file).and_then(|m| m.modified()).ok().and_then(|t| t.elapsed().ok());
+    let age = crate::compat::cache_age(&file);
     let stale = age.is_none_or(|a| a > Duration::from_secs(INDEX_DAYS * 86400));
     if let Some(ix) = slot.as_ref().filter(|_| !stale) {
         return Ok(ix.clone());
@@ -199,8 +199,9 @@ async fn index(st: &Arc<AppState>, app: &tauri::AppHandle, title: &str) -> Resul
             *slot = Some(ix.clone());
             Ok(ix)
         }
-        // Couldn't refresh an old index: keep using it.
-        Err(e) => match read_saved() {
+        // Couldn't refresh an old index: keep using it, and try again tomorrow rather than on every game
+        // (the download is about 110 MB)
+        Err(e) => match read_saved().inspect(|_| crate::compat::try_again_in(&file, Duration::from_secs(INDEX_DAYS * 86400), Duration::from_secs(86400))) {
             Some(ix) => {
                 let ix = Arc::new(ix);
                 *slot = Some(ix.clone());
@@ -327,11 +328,17 @@ fn pick_images<'a>(g: &'a LbGame, prefer: Option<&str>) -> Vec<(&'static str, &'
 }
 
 /// Saves a picture once; later games or lookups reuse the saved file.
-async fn keep(st: &AppState, url: &str, file: &Path) -> Option<String> {
-    if file.exists() {
+/// A scan saved as `file`: the one there, or downloaded. `refresh` ("Look again") downloads it again, keeping
+/// the old one only when the download fails, so a broken or lower-quality file is replaced.
+async fn keep(st: &AppState, url: &str, file: &Path, refresh: bool) -> Option<String> {
+    if file.exists() && !refresh {
         return Some(media::url_for(&st.media_dir, file));
     }
-    media::download(st, url, file, "Image").await.ok()
+    match media::download(st, url, file, "Image").await {
+        Ok(u) => Some(u),
+        Err(_) if file.exists() => Some(media::url_for(&st.media_dir, file)),
+        Err(_) => None,
+    }
 }
 
 fn tdb_regions(id: &str) -> Vec<&'static str> {
@@ -358,13 +365,13 @@ fn tdb_regions(id: &str) -> Vec<&'static str> {
 
 /// GameTDB scans by game code: the full printed sleeve, and for GameCube / Wii the disc.
 /// `system` is "wii" (GameCube and Wii, PNG sleeves) or "ds" (DS game codes like ADAE, JPEG sleeves).
-async fn from_gametdb(st: &AppState, system: &str, id: &str) -> Option<Map<String, Value>> {
+async fn from_gametdb(st: &AppState, system: &str, id: &str, refresh: bool) -> Option<Map<String, Value>> {
     let ext = if system == "ds" { "jpg" } else { "png" };
     let dir = st.media_dir.join("case").join(format!("tdb-{id}"));
     let mut found = Map::new();
     'full: for r in tdb_regions(id) {
         for kind in ["coverfullHQ", "coverfull"] {
-            if let Some(u) = keep(st, &format!("https://art.gametdb.com/{system}/{kind}/{r}/{id}.{ext}"), &dir.join(format!("full.{ext}"))).await {
+            if let Some(u) = keep(st, &format!("https://art.gametdb.com/{system}/{kind}/{r}/{id}.{ext}"), &dir.join(format!("full.{ext}")), refresh).await {
                 found.set("full", u);
                 break 'full;
             }
@@ -372,7 +379,7 @@ async fn from_gametdb(st: &AppState, system: &str, id: &str) -> Option<Map<Strin
     }
     found.get("full")?;
     for r in tdb_regions(id).into_iter().filter(|_| system == "wii") {
-        if let Some(u) = keep(st, &format!("https://art.gametdb.com/wii/disc/{r}/{id}.png"), &dir.join("disc.png")).await {
+        if let Some(u) = keep(st, &format!("https://art.gametdb.com/wii/disc/{r}/{id}.png"), &dir.join("disc.png"), refresh).await {
             found.set("disc", u);
             break;
         }
@@ -382,7 +389,7 @@ async fn from_gametdb(st: &AppState, system: &str, id: &str) -> Option<Map<Strin
     Some(found)
 }
 
-async fn from_launchbox(st: &Arc<AppState>, app: &tauri::AppHandle, game: &Game, parts: &[&str], prefer: Option<&str>) -> Result<Option<Map<String, Value>>, String> {
+async fn from_launchbox(st: &Arc<AppState>, app: &tauri::AppHandle, game: &Game, parts: &[&str], prefer: Option<&str>, refresh: bool) -> Result<Option<Map<String, Value>>, String> {
     let platforms = lb_platforms(game.platform());
     if platforms.is_empty() {
         return Ok(None);
@@ -406,7 +413,7 @@ async fn from_launchbox(st: &Arc<AppState>, app: &tauri::AppHandle, game: &Game,
         let url = format!("{LB_IMAGES}{}", text::enc(&m.file));
         // Named after the scan, so another region's scan of the same part never reuses this file.
         let stem: String = m.file.chars().filter(|c| c.is_ascii_alphanumeric()).take(12).collect();
-        if let Some(u) = keep(st, &url, &dir.join(format!("{part}-{stem}{ext}"))).await {
+        if let Some(u) = keep(st, &url, &dir.join(format!("{part}-{stem}{ext}")), refresh).await {
             found.set(part, u);
         }
     }
@@ -420,7 +427,7 @@ async fn from_launchbox(st: &Arc<AppState>, app: &tauri::AppHandle, game: &Game,
 }
 
 /// Finds and saves the box scans for one game. Returns the caseArt saved on it ({ none: true } when nothing was found).
-pub async fn fetch(st: &Arc<AppState>, app: &tauri::AppHandle, title: &str) -> Result<Value, String> {
+pub async fn fetch(st: &Arc<AppState>, app: &tauri::AppHandle, title: &str, refresh: bool) -> Result<Value, String> {
     let game = st.db().game(title).cloned().ok_or("Game not found in library.")?;
     let mut found = None;
     let mut disc_id = None;
@@ -434,16 +441,16 @@ pub async fn fetch(st: &Arc<AppState>, app: &tauri::AppHandle, title: &str) -> R
         disc_id = tauri::async_runtime::spawn_blocking(move || crate::playtime::game_id(&g)).await.ok().flatten();
         if let Some(id) = &disc_id {
             progress(app, title, "Looking on GameTDB", 0, 0);
-            found = from_gametdb(st, system, id).await;
+            found = from_gametdb(st, system, id, refresh).await;
         }
     }
     let prefer = own_region(&game, disc_id.as_deref());
     match &mut found {
-        None => found = from_launchbox(st, app, &game, &["front", "back", "spine", "disc", "cart"], prefer).await?,
+        None => found = from_launchbox(st, app, &game, &["front", "back", "spine", "disc", "cart"], prefer, refresh).await?,
         // GameTDB's disc pictures are only 160 px and it has no DS cartridges: LaunchBox's, when it has one.
         Some(tdb) => {
             let part = if system == Some("ds") { "cart" } else { "disc" };
-            if let Ok(Some(lb)) = from_launchbox(st, app, &game, &[part], prefer).await {
+            if let Ok(Some(lb)) = from_launchbox(st, app, &game, &[part], prefer, refresh).await {
                 if let Some(pic) = lb.get(part) {
                     tdb.set(part, pic.clone());
                 }

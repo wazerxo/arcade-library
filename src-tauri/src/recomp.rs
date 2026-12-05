@@ -99,19 +99,20 @@ fn console(origin: &str) -> Option<String> {
 }
 
 /// The original game of each recomp in the launcher's catalog, by ID and by repository.
-fn catalog(launcher_dir: &Path) -> HashMap<String, Original> {
+/// The built-in ones (KNOWN) count even without the launcher.
+fn catalog(launcher_dir: Option<&Path>) -> HashMap<String, Original> {
     let mut out: HashMap<String, Original> = KNOWN
         .iter()
         .map(|(id, name, igdb, origin)| (id.to_string(), Original { name: Some(name.to_string()), igdb: Some(*igdb), origin: Some(origin.to_string()) }))
         .collect();
-    let Some(catalog) = read_json(&launcher_dir.join("cache").join("pc-catalog.json")) else { return out };
+    let Some(catalog) = launcher_dir.and_then(|d| read_json(&d.join("cache").join("pc-catalog.json"))) else { return out };
     for app in catalog["apps"].as_array().into_iter().flatten() {
         let entry = Original {
             name: app["game"].as_str().or_else(|| app["about"]["name"].as_str()).filter(|n| !n.is_empty()).map(String::from),
             igdb: app["about"]["igdb"].as_i64(),
             origin: app["origin"].as_str().and_then(console),
         };
-        for key in [app["id"].as_str(), app["repo"].as_str()].into_iter().flatten() {
+        for key in [app["id"].as_str(), app["repo"].as_str()].into_iter().flatten().filter(|k| !k.trim().is_empty()) {
             out.insert(key.to_lowercase(), entry.clone());
         }
     }
@@ -138,12 +139,12 @@ fn label(name: &str) -> String {
 pub fn find(root: &Path, app_data: &Path) -> Vec<Recomp> {
     let mut out: Vec<Recomp> = Vec::new();
     let (file, list) = installed(app_data);
-    let known = file.as_deref().and_then(Path::parent).map(catalog).unwrap_or_default();
+    let known = catalog(file.as_deref().and_then(Path::parent));
     for (id, r) in &list {
         let Some(dir) = r["path"].as_str().map(PathBuf::from).filter(|d| d.is_dir()) else { continue };
         let manifest = read_json(&dir.join(MANIFEST)).unwrap_or_default();
         let repo = r["repo"].as_str().unwrap_or("").to_lowercase();
-        let original = known.get(&id.to_lowercase()).or_else(|| known.get(&repo)).cloned().unwrap_or_default();
+        let original = known.get(&id.to_lowercase()).or_else(|| known.get(&repo).filter(|_| !repo.is_empty())).cloned().unwrap_or_default();
         let name = r["name"].as_str().or(manifest["name"].as_str()).unwrap_or(id);
         let program = r["exe"].as_str().filter(|e| !e.is_empty()).map(|e| dir.join(e)); // join keeps an absolute path as it is
         out.push(Recomp {
@@ -173,7 +174,14 @@ pub fn find(root: &Path, app_data: &Path) -> Vec<Recomp> {
         let folder = dir.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
         let repo_name = manifest["repo"].as_str().and_then(|r| r.rsplit('/').next()).map(String::from);
         let name = manifest["name"].as_str().map(String::from).or(repo_name).unwrap_or_else(|| folder.clone());
-        let original = known.get(&folder.to_lowercase()).cloned().unwrap_or_default();
+        // By its folder, else by the repository its manifest names ("owner/name", or just "name")
+        let repo = manifest["repo"].as_str().unwrap_or("").to_lowercase();
+        let original = [folder.to_lowercase(), repo.clone(), repo.rsplit('/').next().unwrap_or("").to_string()]
+            .iter()
+            .filter(|k| !k.is_empty())
+            .find_map(|k| known.get(k))
+            .cloned()
+            .unwrap_or_default();
         out.push(Recomp {
             label: label(&name),
             name: if name.contains(char::is_whitespace) { name } else { label(&name) },

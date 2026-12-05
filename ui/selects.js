@@ -39,7 +39,7 @@
 
     function pick(value) {
       close();
-      if (select.value === value) return;
+      if (select.value === value) { button.focus(); return; } // same choice: the focus still goes back to the button
       select.value = value;
       select.dispatchEvent(new Event('change', { bubbles: true }));
       button.focus();

@@ -9,6 +9,7 @@ use crate::db::{as_int, js_string, truthy};
 use crate::text::{enc, plain, problems, re, similarity, take_chars};
 use crate::AppState;
 use serde_json::{json, Value};
+use std::time::Duration;
 
 pub const USER_AGENT: &str = "ArcadeLibrary/0.1 (personal game launcher)";
 const AZAHAR_LIST: &str = "https://raw.githubusercontent.com/azahar-emu/compatibility-list/master/compatibility_list.json";
@@ -118,10 +119,32 @@ async fn for_azahar(st: &AppState, title_id: Option<&str>, name: &str) -> Result
     Ok(json!({ "source": "Azahar", "label": label, "level": level, "problems": [], "listedAs": entry["title"] }))
 }
 
+/// How old a cached file is. A date in the future (the clock was changed) counts from now, instead of making
+/// the file look stale for ever.
+pub fn cache_age(file: &std::path::Path) -> Option<Duration> {
+    let modified = std::fs::metadata(file).and_then(|m| m.modified()).ok()?;
+    Some(modified.elapsed().unwrap_or_else(|_| {
+        touch(file, std::time::SystemTime::now());
+        Duration::ZERO
+    }))
+}
+fn touch(file: &std::path::Path, at: std::time::SystemTime) {
+    if let Ok(f) = std::fs::File::options().write(true).open(file) {
+        let _ = f.set_modified(at);
+    }
+}
+/// A stale cached file that couldn't be downloaded again (offline, site down) is used for `wait` more before
+/// the next try, so every lookup in the meantime doesn't try (and wait for) the download again.
+pub fn try_again_in(file: &std::path::Path, max_age: Duration, wait: Duration) {
+    if let Some(at) = std::time::SystemTime::now().checked_sub(max_age.saturating_sub(wait)) {
+        touch(file, at);
+    }
+}
+
 /// A big list kept in the cache folder, downloaded again when older than `max_age_ms` (or an old copy when offline).
 async fn cached_text(st: &AppState, file_name: &str, url: &str, max_age_ms: i64) -> Result<String, String> {
     let file = st.cache_dir.join(file_name);
-    let age = std::fs::metadata(&file).and_then(|m| m.modified()).ok().and_then(|t| t.elapsed().ok()).map(|d| d.as_millis() as i64);
+    let age = cache_age(&file).map(|d| d.as_millis() as i64);
     if age.is_some_and(|a| a < max_age_ms) {
         if let Ok(text) = std::fs::read_to_string(&file) {
             return Ok(text);
@@ -142,7 +165,11 @@ async fn cached_text(st: &AppState, file_name: &str, url: &str, max_age_ms: i64)
             let _ = std::fs::write(&file, &text);
             Ok(text)
         }
-        Err(e) => std::fs::read_to_string(&file).map_err(|_| e),
+        Err(e) => {
+            let old = std::fs::read_to_string(&file).map_err(|_| e)?;
+            try_again_in(&file, Duration::from_millis(max_age_ms.max(0) as u64), Duration::from_secs(3600));
+            Ok(old)
+        }
     }
 }
 
@@ -273,9 +300,14 @@ async fn for_xenia(st: &AppState, name: &str) -> Result<Value, String> {
 /// RPCS3's compatibility list (rpcs3.net), by PS3 title ID ("BLUS30443") or, without one, by name.
 async fn for_rpcs3(st: &AppState, title_id: Option<&str>, name: &str) -> Result<Value, String> {
     let id = title_id.unwrap_or("").to_uppercase();
-    let query = if id.is_empty() { name } else { &id };
-    let data = get_json(st, &format!("https://rpcs3.net/compatibility?api=v1&g={}", enc(query))).await?;
-    let results = data["results"].as_object().cloned().unwrap_or_default();
+    let mut query = if id.is_empty() { name } else { &id };
+    let search = |q: &str| format!("https://rpcs3.net/compatibility?api=v1&g={}", enc(q));
+    let mut results = get_json(st, &search(query)).await?["results"].as_object().cloned().unwrap_or_default();
+    // A regional release RPCS3's list doesn't have (by its title ID): looked up by the game's name instead
+    if !id.is_empty() && !results.contains_key(&id) && !name.is_empty() {
+        query = name;
+        results.extend(get_json(st, &search(name)).await?["results"].as_object().cloned().unwrap_or_default());
+    }
     // The exact release first, else the entry whose title is closest to the game's name.
     let entry = results.get(&id).cloned().or_else(|| {
         results

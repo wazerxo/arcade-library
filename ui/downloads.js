@@ -31,7 +31,7 @@
     seeded = true;
     for (const g of games) {
       if (g.infoMiss && !g.info?.igdbId && !problems.has(`match|${g.title}`)) problems.set(`match|${g.title}`, { title: g.title, platform: g.platform, why: 'match', detail: '' });
-      if (g.heroMiss && g.heroSource !== 'SteamGridDB' && !problems.has(`banner|${g.title}`)) problems.set(`banner|${g.title}`, { title: g.title, platform: g.platform, why: 'banner', detail: '' });
+      if (g.heroMiss && !g.heroPinned && g.heroSource !== 'SteamGridDB' && !problems.has(`banner|${g.title}`)) problems.set(`banner|${g.title}`, { title: g.title, platform: g.platform, why: 'banner', detail: '' });
     }
   }
 
@@ -170,7 +170,7 @@
     if (!run || !p.total) return;
     const phase = p.phase === 'banners' ? 'banners' : 'info';
     run.updated[phase] = p.updated || 0;
-    if (p.done >= p.total) return;
+    if (p.done >= p.total) { run.done = p.done; drawSoon(); return; } // a step finished: drawn once more
     if (phase !== run.phase) { run.phase = phase; run.samples = []; }
     run.done = p.done; run.total = p.total; run.title = p.title;
     const now = Date.now();
@@ -179,7 +179,15 @@
     if (run.state === 'running') igdbStatus(`${stepName()} ${n(p.done + 1)} of ${n(p.total)}: ${p.title}…`);
     drawSoon();
   });
-  window.arcade?.onIgdbProblem?.(p => { problems.set(keyOf(p), p); storeSoon(); drawSoon(); });
+  // Problems remember the step they came from: a banner download that failed is no IGDB match problem
+  let listTimer = 0;
+  window.arcade?.onIgdbProblem?.(p => {
+    problems.set(keyOf(p), { ...p, step: run?.phase || '' });
+    storeSoon(); drawSoon();
+    // An open list follows along (at most a few times a second)
+    if (dialog.open) listTimer ||= setTimeout(() => { listTimer = 0; fillConsoles(); drawList(); }, 300);
+  });
+  const bannerProblem = p => p.why === 'banner' || (p.why === 'download' && p.step === 'banners');
 
   // ---------- The list ----------
   let shown = 100;
@@ -191,17 +199,23 @@
     const list = filtered(), count = problemCount();
     el('fail-title').textContent = count ? `${many(count, 'game')} need${count === 1 ? 's' : ''} a look` : 'No games need a look';
     el('fail-list').innerHTML = list.slice(0, shown).map(p =>
-      `<div class="fail-row"><div><b>${esc(p.title)}</b><span>${esc([p.platform, p.detail].filter(Boolean).join(' · '))}</span></div><em class="${p.why === 'download' ? 'bad' : ''}">${REASONS[p.why] || ''}</em><button type="button" class="bar-button" data-fail-${p.why === 'banner' ? 'open' : 'find'}="${esc(p.title)}">${p.why === 'banner' ? 'Open game' : 'Find on IGDB'}</button></div>`).join('')
+      `<div class="fail-row"><div><b>${esc(p.title)}</b><span>${esc([p.platform, p.detail].filter(Boolean).join(' · '))}</span></div><em class="${p.why === 'download' ? 'bad' : ''}">${REASONS[p.why] || ''}</em><button type="button" class="bar-button" data-fail-${bannerProblem(p) ? 'open' : 'find'}="${esc(p.title)}">${bannerProblem(p) ? 'Open game' : 'Find on IGDB'}</button></div>`).join('')
       + (list.length > shown ? `<button type="button" class="bar-button fail-more" data-fail-more>Show more (${n(list.length - shown)} left)</button>` : list.length ? '' : '<p class="empty-note">No games here.</p>');
     const retry = el('fail-retry');
     retry.classList.toggle('hidden', ![...problems.values()].some(p => p.why === 'download'));
     retry.disabled = !!run && (run.state === 'running' || run.state === 'paused');
     retry.title = retry.disabled ? 'Wait for the current download to finish' : '';
   }
-  function openList() {
-    closePanel();
+  // The console filter's choices, keeping the one picked
+  function fillConsoles() {
+    const was = el('fail-console').value;
     const consoles = [...new Set([...problems.values()].map(p => p.platform).filter(Boolean))].sort();
     el('fail-console').innerHTML = '<option value="">Every console</option>' + consoles.map(c => `<option value="${esc(c)}">${esc(c)}</option>`).join('');
+    el('fail-console').value = consoles.includes(was) ? was : '';
+  }
+  function openList() {
+    closePanel();
+    el('fail-console').value = ''; fillConsoles();
     el('fail-search').value = ''; el('fail-why').value = ''; el('fail-message').textContent = '';
     shown = 100; drawList(); dialog.showModal(); el('fail-list').scrollTop = 0;
   }
@@ -233,7 +247,17 @@
   });
   // A game matched by hand no longer needs a look.
   window.infoFixed = title => {
-    if (!problems.delete(`match|${title}`) & !problems.delete(`download|${title}`)) return;
+    let gone = problems.delete(`match|${title}`);
+    for (const [k, p] of problems) if (k === `download|${title}` && !bannerProblem(p)) gone = problems.delete(k);
+    if (!gone) return;
+    store(); draw();
+    if (dialog.open) drawList();
+  };
+  // A banner picked by hand (or "no banner" chosen) no longer needs a look.
+  window.bannerFixed = title => {
+    let gone = problems.delete(`banner|${title}`);
+    for (const [k, p] of problems) if (k === `download|${title}` && bannerProblem(p)) gone = problems.delete(k);
+    if (!gone) return;
     store(); draw();
     if (dialog.open) drawList();
   };

@@ -119,6 +119,6 @@
   launchWithEmulator = boot;
   el.addEventListener('click', stop);
   // For Big Picture (bigpicture.js): its keys and buttons wait while the launch screen is up, and A or B closes it
-  window.bootScreen = { active: () => el.classList.contains('shown'), stop };
+  window.bootScreen = { active: () => !!running || el.classList.contains('shown'), stop };
   document.addEventListener('keydown', e => { if (e.key === 'Escape' && !el.classList.contains('hidden')) { e.stopImmediatePropagation(); stop(); } }, true);
 })();

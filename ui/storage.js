@@ -82,7 +82,10 @@
     draw();
   }
   // Measured when the page opens, and again when games were added since
-  window.renderStorage = () => { if (sizes !== null && games.some(g => !(g.title in sizes)) || sizes === null && !measuring) measure(); else draw(); };
+  // Ticks are for this visit: leaving the page forgets them, so old ticks never come back on their own
+  let visiting = false;
+  new MutationObserver(() => { if (document.getElementById('storage-page')?.classList.contains('hidden')) visiting = false; }).observe(document.getElementById('storage-page'), { attributes: true, attributeFilter: ['class'] });
+  window.renderStorage = () => { if (!visiting) { visiting = true; chosen.clear(); } if (sizes !== null && games.some(g => !(g.title in sizes)) || sizes === null && !measuring) measure(); else draw(); };
 
   function draw() {
     const list = consoles(), total = list.reduce((a, c) => a + c.size, 0);

@@ -70,15 +70,16 @@ pub fn xbox_title_id(path: &Path) -> Option<String> {
             continue;
         }
         let (root, size) = (u32le(&head, 20)?, u32le(&head, 24)?);
-        let table = read_at(&mut f, base + root * SECTOR, size.min(256 * 1024) as usize)?;
+        let table = read_at(&mut f, base.checked_add(root.checked_mul(SECTOR)?)?, size.min(256 * 1024) as usize)?;
         let (start, _) = find_in_tree(&table, "default.xbe")?;
-        let xbe = read_at(&mut f, base + start * SECTOR, 0x1000)?;
+        let at = base.checked_add(start.checked_mul(SECTOR)?)?;
+        let xbe = read_at(&mut f, at, 0x1000)?;
         if xbe.get(..4) != Some(b"XBEH") {
             return None;
         }
         let (image_base, cert_addr) = (u32le(&xbe, 0x104)?, u32le(&xbe, 0x118)?);
         let cert = cert_addr.checked_sub(image_base)? as usize;
-        let cert = if cert + 12 <= xbe.len() { xbe[cert..cert + 12].to_vec() } else { read_at(&mut f, base + start * SECTOR + cert as u64, 12)? };
+        let cert = match xbe.get(cert..cert.saturating_add(12)) { Some(c) => c.to_vec(), None => read_at(&mut f, at.checked_add(cert as u64)?, 12)? };
         return u32le(&cert, 8).map(|id| format!("{id:08X}"));
     }
     None

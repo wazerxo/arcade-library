@@ -91,7 +91,10 @@ pub fn from_electron(roaming: &Path, db_file: &Path, media_dir: &Path) -> Option
     if let Some(dir) = db_file.parent() {
         fs::create_dir_all(dir).ok()?;
     }
-    fs::write(db_file, serde_json::to_string_pretty(&db).ok()?).ok()?;
+    // Written whole or not at all, like every other save of the library
+    let tmp = db_file.with_extension("json.tmp");
+    fs::write(&tmp, serde_json::to_string_pretty(&db).ok()?).ok()?;
+    fs::rename(&tmp, db_file).ok()?;
     Some(format!(
         "Copied the library from {} ({copied} image files){}",
         source.display(),

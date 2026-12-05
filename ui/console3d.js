@@ -1080,7 +1080,8 @@ export function createStage(canvas) {
     model.traverse(o => {
       if (o.isMesh) {
         const mats = [].concat(o.material || []);
-        o.castShadow = !mats.every(m => m.transparent && m.opacity < 0.5);
+        // See-through parts and printed decals (labels, button glyphs: a picture on a clear plane) cast no shadow
+        o.castShadow = !mats.every(m => m.transparent && (m.opacity < 0.5 || (m.map && m.depthWrite === false)));
         o.receiveShadow = true;
         for (const mat of mats) {
           if (mat.userData?.glow) glows.push(mat);

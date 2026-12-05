@@ -218,7 +218,7 @@ async fn scan(st: St<'_>) -> Res<Value> {
 /// A scan's answer: the library, and the new games held back for the player to pick from (more than
 /// library::NEW_LIMIT were found at once).
 fn scan_result(scan: library::Scan) -> Value {
-    json!({ "games": scan.games, "pending": choices(scan.pending) })
+    json!({ "games": scan.games, "pending": choices(scan.pending), "recent": scan.recent, "favorites": scan.favorites, "collections": scan.collections })
 }
 /// Games to pick from: just what the picker shows.
 fn choices(games: Vec<db::Game>) -> Value {
@@ -332,8 +332,7 @@ async fn save_library(st: St<'_>, data: Value) -> Res<()> {
             Some(stored) => {
                 // Title and console are the scan's (the page never changes them), so an old copy can't undo a rename
                 stored.set("favorite", item.flag("favorite"));
-                let cover = if item.flag("cover") { item.str("cover").to_string() } else { stored.str("cover").to_string() };
-                stored.set("cover", cover);
+                // Covers too are the library's (game info downloads them): an older copy from the page can't undo a new one
                 for key in ["notes", "runsRating", "runsNote"] {
                     if let Some(v) = item.get(key) {
                         stored.set(key, v.clone());
@@ -671,7 +670,7 @@ async fn case_art(app: AppHandle, st: St<'_>, title: String, refresh: Option<boo
     let saved = st.db().game(&title).and_then(|g| g.get("caseArt").cloned()).filter(|c| c.is_object());
     match saved {
         Some(c) if !refresh.unwrap_or(false) => Ok(c),
-        _ => boxart::fetch(&st, &app, &title).await,
+        _ => boxart::fetch(&st, &app, &title, refresh.unwrap_or(false)).await,
     }
 }
 

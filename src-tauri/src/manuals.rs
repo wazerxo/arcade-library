@@ -295,9 +295,11 @@ pub async fn download(st: &Arc<AppState>, app: &tauri::AppHandle, title: &str, i
     }
     // Which download is the game's newest: one that finishes after the manual was removed, or after another
     // manual was picked, doesn't put its manual back
+    // (kept in memory, by game title: nothing of it is saved in the library)
     static DOWNLOADS: AtomicUsize = AtomicUsize::new(0);
-    let ticket = DOWNLOADS.fetch_add(1, Ordering::SeqCst) as i64;
-    st.db().game_mut(title).ok_or("Game not found in library.")?.set("manualTicket", ticket);
+    let ticket = DOWNLOADS.fetch_add(1, Ordering::SeqCst);
+    st.db().game(title).ok_or("Game not found in library.")?;
+    tickets().insert(title.to_string(), ticket);
     let emit = |done: usize, total: usize, stage: &str| {
         let _ = app.emit("arcade:manual-progress", json!({ "title": title, "done": done, "total": total, "stage": stage }));
     };
@@ -352,6 +354,11 @@ pub async fn download(st: &Arc<AppState>, app: &tauri::AppHandle, title: &str, i
     let pages: Vec<Value> = files.iter().map(|f| if f.exists() { Value::String(media::url_for(&st.media_dir, f)) } else { Value::Null }).collect();
     let have = pages.iter().filter(|p| !p.is_null()).count();
     if have == 0 {
+        let mut t = tickets();
+        if t.get(title) == Some(&ticket) {
+            t.remove(title);
+        }
+        drop(t);
         return Err("None of the pages could be downloaded. The Internet Archive may be busy; try again in a minute.".into());
     }
     let mut manual = Map::new();
@@ -365,10 +372,10 @@ pub async fn download(st: &Arc<AppState>, app: &tauri::AppHandle, title: &str, i
     let manual = Value::Object(manual);
     let mut db = st.db();
     let Some(g) = db.game_mut(title) else { return Ok(manual) };
-    if crate::db::as_int(g.get("manualTicket").unwrap_or(&Value::Null)) != Some(ticket) {
+    if tickets().get(title) != Some(&ticket) {
         return Err("This manual was removed or replaced while it downloaded.".into());
     }
-    g.remove("manualTicket");
+    tickets().remove(title);
     g.set("manual", manual.clone());
     st.write(&db);
     Ok(manual)
@@ -391,11 +398,18 @@ async fn save_page(st: &AppState, url: &str, file: &std::path::Path) -> Result<(
     std::fs::rename(&tmp, file).map_err(|e| e.to_string())
 }
 
+/// The newest manual download of each game.
+fn tickets() -> std::sync::MutexGuard<'static, std::collections::HashMap<String, usize>> {
+    static TICKETS: std::sync::LazyLock<std::sync::Mutex<std::collections::HashMap<String, usize>>> = std::sync::LazyLock::new(Default::default);
+    TICKETS.lock().unwrap_or_else(|e| e.into_inner())
+}
+
 pub fn clear(st: &AppState, title: &str) {
+    tickets().remove(title); // a download still running doesn't bring the manual back
     let mut db = st.db();
     if let Some(g) = db.game_mut(title) {
         g.remove("manual");
-        g.remove("manualTicket"); // a download still running doesn't bring it back
+
     }
     st.write(&db);
 }

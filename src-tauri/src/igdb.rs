@@ -225,7 +225,8 @@ fn released(row: &Value) -> Option<chrono::DateTime<chrono::Utc>> {
 }
 
 /// Saves the IGDB entry's images and details onto the game. Returns the update for the page.
-async fn apply(st: &AppState, title: &str, row: &Value) -> Result<Option<Value>, String> {
+/// `keep_matched`: a batch fetch for games without info leaves a game matched by hand while it ran.
+async fn apply(st: &AppState, title: &str, row: &Value, keep_matched: bool) -> Result<Option<Value>, String> {
     let id = as_int(&row["id"]).ok_or("IGDB sent a game without an ID.")?;
     let dir = st.media_dir.join(id.to_string());
     let cover = match row["cover"]["image_id"].as_str() {
@@ -260,6 +261,9 @@ async fn apply(st: &AppState, title: &str, row: &Value) -> Result<Option<Value>,
     });
     let mut db = st.db();
     let Some(game) = db.game_mut(title) else { return Ok(None) };
+    if keep_matched && game.get("info").is_some_and(|i| crate::db::truthy(&i["igdbId"])) {
+        return Ok(Some(game_update(game)));
+    }
     if let Some(cover) = cover {
         game.set("cover", cover);
     } else {
@@ -325,14 +329,14 @@ pub async fn fetch_all(st: &AppState, only_missing: bool, only: Option<&std::col
             if let Some(id) = known {
                 let rows = query(st, "games", &format!("fields {GAME_FIELDS}; where id = {id};")).await?;
                 if let Some(row) = rows.as_array().and_then(|r| r.first()) {
-                    return apply(st, title, row).await.map(Some);
+                    return apply(st, title, row, only_missing).await.map(Some);
                 }
             }
             // A title given its console to tell it apart ("Twilight Princess (Wii)", "Mario Kart World (Recomp)") is searched without it
             let name = crate::text::game_name(title, platform);
             let rows = search(st, &search_title(name), Some(platform), 10).await?;
             match best_match(name, &rows) {
-                Some(row) => apply(st, title, row).await.map(Some),
+                Some(row) => apply(st, title, row, only_missing).await.map(Some),
                 None => Ok(None),
             }
         }
@@ -390,5 +394,5 @@ pub async fn candidates(st: &AppState, text: &str, platform: Option<&str>) -> Re
 pub async fn apply_id(st: &AppState, title: &str, igdb_id: i64) -> Result<Value, String> {
     let rows = query(st, "games", &format!("fields {GAME_FIELDS}; where id = {igdb_id};")).await?;
     let row = rows.get(0).cloned().ok_or("That IGDB game could not be found.")?;
-    apply(st, title, &row).await?.ok_or_else(|| "Game not found in library.".into())
+    apply(st, title, &row, false).await?.ok_or_else(|| "Game not found in library.".into())
 }

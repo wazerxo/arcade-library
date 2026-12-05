@@ -28,6 +28,8 @@
   try { hiddenShelves = new Set(JSON.parse(localStorage.getItem('arcade.bpHidden')) || []); } catch {}
   const RECENT = 'Recently played';
   const recentGames = () => recent.map(t => byTitle().get(t)).filter(Boolean);
+  // What the Recently played shelf shows: its games on consoles whose shelves aren't hidden
+  const recentShown = () => recentGames().filter(g => !hiddenShelves.has(g.platform));
   // The shelves the panel lists: Recently played (when there is something in it), then each console
   function allConsoles() {
     const have = new Set(games.flatMap(gameConsoles));
@@ -35,7 +37,7 @@
   }
   function collect() {
     const out = [], byPlatform = {};
-    const rec = recent.map(t => byTitle().get(t)).filter(g => g && !hiddenShelves.has(g.platform));
+    const rec = recentShown();
     if (rec.length && !hiddenShelves.has(RECENT)) out.push({ label: RECENT, games: rec });
     for (const g of games) for (const p of gameConsoles(g)) (byPlatform[p] ||= []).push(g);
     const order = [...platforms, ...Object.keys(byPlatform).filter(p => !platforms.includes(p))];
@@ -253,7 +255,7 @@
   // Games whose box scans were never looked up get them in the background, one at a time, shelf by shelf, so the
   // spines turn into the real ones. The desktop app saves what it finds (or that there is nothing) in the library,
   // so each game is only looked up once. It carries on when Big Picture is closed.
-  let artQueue = [], artBusy = false, artTimer = 0;
+  let artQueue = [], artBusy = false, artTimer = 0, artNow = '';
   // Only games near the selection are looked up (ART_NEAR on each side, nearest first), and the list follows the
   // selection, so a shelf of thousands never queues thousands of downloads.
   const ART_NEAR = 15;
@@ -262,7 +264,7 @@
     const r = rows[ri], at = sel[ri], want = [];
     for (let d = 0; d <= ART_NEAR; d++) for (const j of d ? [at + d, at - d] : [at]) {
       const g = r.games[j];
-      if (g && !g.caseArt && !want.includes(g.title)) want.push(g.title);
+      if (g && !g.caseArt && g.title !== artNow && !want.includes(g.title)) want.push(g.title); // not the one downloading now
     }
     artQueue = want;
     artStatus();
@@ -270,7 +272,8 @@
   }
   async function nextArt() {
     const title = artQueue.shift();
-    if (!title) { artBusy = false; artStatus(); return; }
+    if (!title) { artBusy = false; artNow = ''; artStatus(); return; }
+    artNow = title;
     artBusy = true;
     try {
       const found = await window.arcade.caseArt(title, false);
@@ -351,7 +354,7 @@
     const list = allConsoles();
     panelAt = Math.max(0, Math.min(list.length - 1, panelAt));
     el('bp-panel-list').innerHTML = list.map((p, i) => {
-      const count = p === RECENT ? recentGames().length : games.filter(g => gameConsoles(g).includes(p)).length;
+      const count = p === RECENT ? recentShown().length : games.filter(g => gameConsoles(g).includes(p)).length;
       return `<button type="button" class="${i === panelAt ? 'at' : ''}" data-shelf="${esc(p)}"><i class="bp-tick ${hiddenShelves.has(p) ? '' : 'on'}"></i><span>${esc(p)}</span><small>${count.toLocaleString()}</small></button>`;
     }).join('');
     el('bp-panel-list').querySelector('.at')?.scrollIntoView({ block: 'nearest' });
@@ -529,7 +532,7 @@
   if (window.arcade?.onPad) {
     window.arcade.onPad(p => { padMode(true, !!p.playstation); padPress(p.button); });
     // The home button also brings the window to the front (controller.rs)
-    window.arcade.onHomeButton?.(() => padPress('Home'));
+    window.arcade.onHomeButton?.(() => { padMode(true); padPress('Home'); }); // a controller's button: its glyphs
   } else {
     const repeat = {}, held = {};
     const poll = t => {
@@ -552,5 +555,15 @@
   }
 
   document.getElementById('bigpicture-button')?.addEventListener('click', open);
-  window.bigPicture = { open, close };
+  // A game changed while Big Picture is open (app.js): its art and details are redrawn; when it was played the
+  // shelves are laid out again (Recently played moves), a moment later and once for several changes.
+  let rebuildTimer = 0;
+  function refresh(title, played) {
+    if (!on) return;
+    const g = games.find(x => x.title === title);
+    if (g) repaint(g);
+    if (played) { clearTimeout(rebuildTimer); rebuildTimer = setTimeout(() => { if (on && !panelOn) build(); }, 300); }
+    else info();
+  }
+  window.bigPicture = { open, close, refresh };
 })();

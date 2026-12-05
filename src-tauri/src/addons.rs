@@ -223,7 +223,7 @@ fn table(file: &mut fs::File, at: u64) -> Option<Vec<(String, u64)>> {
             let e = i * size;
             let offset = u64::from_le_bytes(body.get(e..e + 8)?.try_into().ok()?);
             let name = u32::from_le_bytes(body.get(e + 16..e + 20)?.try_into().ok()?) as usize;
-            let name = body.get(count * size + name..)?.split(|&c| c == 0).next()?;
+            let name = body.get((count * size).checked_add(name)?..)?.split(|&c| c == 0).next()?;
             Some((String::from_utf8_lossy(name).to_lowercase(), data.checked_add(offset)?))
         })
         .collect()
@@ -283,6 +283,11 @@ fn status_of(installed: Option<bool>) -> &'static str {
 
 /// Updates and DLC are matched by title ID: an update's ID is the game's with 800 at the end, and DLC IDs
 /// follow 0x1000 after the game's. Files tagged "(DLC)" or "(Update)" in the game's own folder count too.
+/// Whether `a` is `b` (with `same`) or inside it, by path_key (no letter case, either slash).
+fn under(a: &Path, b: &Path, same: bool) -> bool {
+    let (a, b) = (path_key(&a.to_string_lossy()), path_key(&b.to_string_lossy()));
+    (same && a == b) || a.starts_with(&format!("{b}/"))
+}
 fn switch(game: &Game, root: &str, emulator: &str, data: &[SwitchData], found: &mut Found) {
     let path = Path::new(game.path().unwrap_or(""));
     let name = file_name(path);
@@ -309,8 +314,9 @@ fn switch(game: &Game, root: &str, emulator: &str, data: &[SwitchData], found: &
         files_under(&console_dir, 4, &mut files);
     }
     // The game's own folder, when it has one (and it isn't already searched)
-    let own = path.parent().filter(|d| *d != console_dir && !d.as_os_str().is_empty() && d.parent().is_some());
-    if let Some(dir) = own.filter(|d| !d.starts_with(&console_dir)) {
+    // Compared without letter case: a ROM folder typed in other capitals is the same folder on Windows
+    let own = path.parent().filter(|d| path_key(&d.to_string_lossy()) != path_key(&console_dir.to_string_lossy()) && !d.as_os_str().is_empty() && d.parent().is_some());
+    if let Some(dir) = own.filter(|d| !under(d, &console_dir, false)) {
         files_under(dir, 1, &mut files);
     }
 
@@ -327,7 +333,7 @@ fn switch(game: &Game, root: &str, emulator: &str, data: &[SwitchData], found: &
     };
     let mut archives: Vec<(PathBuf, u64)> = Vec::new();
     for file in files {
-        if file == path {
+        if under(&file, path, true) {
             continue;
         }
         let ext = ext_of(&file);
@@ -338,22 +344,22 @@ fn switch(game: &Game, root: &str, emulator: &str, data: &[SwitchData], found: &
         let n = file_name(&file);
         let ids: Vec<u64> = HEX16.captures_iter(&n).filter_map(|c| u64::from_str_radix(&c[1], 16).ok()).collect();
         let number = NUMBERED.captures(&n).and_then(|c| c[1].parse::<u64>().ok()).unwrap_or(0);
-        let beside = own.is_some_and(|d| file.starts_with(d));
-        let mine = base.is_some_and(|b| ids.iter().any(|i| i & !0xFFF == b || i & !0xFFF == b + 0x1000));
+        let beside = own.is_some_and(|d| under(&file, d, false));
+        let mine = base.is_some_and(|b| ids.iter().any(|i| i & !0xFFF == b || i & !0xFFF == b.wrapping_add(0x1000)));
         if archive {
             // What's inside an archive can't be read; its name can say how many DLC it holds
             if mine || (beside && TAG_DLC.is_match(&n)) {
                 match DLC_COUNT.captures(&n).and_then(|c| c[1].parse::<u64>().ok()) {
                     Some(count) => archives.push((file, count)),
-                    None if TAG_DLC.is_match(&n) || ids.iter().any(|i| base.is_some_and(|b| i & !0xFFF == b + 0x1000)) => archives.push((file, 1)),
+                    None if TAG_DLC.is_match(&n) || ids.iter().any(|i| base.is_some_and(|b| i & !0xFFF == b.wrapping_add(0x1000))) => archives.push((file, 1)),
                     None => {}
                 }
             }
             continue;
         }
-        let matched = base.and_then(|b| ids.iter().copied().find(|&i| i == b + 0x800 || i & !0xFFF == b + 0x1000));
+        let matched = base.and_then(|b| ids.iter().copied().find(|&i| i == b.wrapping_add(0x800) || i & !0xFFF == b.wrapping_add(0x1000)));
         match matched {
-            Some(i) if Some(i) == base.map(|b| b + 0x800) => updates.push((number, file)),
+            Some(i) if Some(i) == base.map(|b| b.wrapping_add(0x800)) => updates.push((number, file)),
             Some(i) => add(&mut dlc, format!("{i:016X}"), file),
             None if beside && TAG_DLC.is_match(&n) => add(&mut dlc, n.to_lowercase(), file),
             None if beside && TAG_UPDATE.is_match(&n) => updates.push((number, file)),
@@ -501,7 +507,7 @@ fn ps3(game: &Game, rpcs3: Option<&Path>, found: &mut Found) {
     for user in entries(&hdd.join("home")) {
         for file in entries(&user.join("exdata")) {
             let name = file_name(&file);
-            if matches!(ext_of(&file).as_str(), ".rap" | ".edat") && name.contains(&id) {
+            if matches!(ext_of(&file).as_str(), ".rap" | ".edat") && name.to_uppercase().contains(&id.to_uppercase()) {
                 let stem = file.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
                 licences.insert(stem, name);
             }
@@ -533,7 +539,7 @@ fn x360_id(path: &Path) -> Option<String> {
         }
     }
     let b = &head[..len];
-    let u32_at = |o: usize| b.get(o..o + 4).map(|x| u32::from_be_bytes(x.try_into().unwrap()));
+    let u32_at = |o: usize| b.get(o..o.checked_add(4)?).map(|x| u32::from_be_bytes(x.try_into().unwrap()));
     if b.get(..4) != Some(b"XEX2") || name.is_empty() {
         return None;
     }
@@ -541,7 +547,7 @@ fn x360_id(path: &Path) -> Option<String> {
     for i in 0..u32_at(0x14)?.min(64) as usize {
         if u32_at(0x18 + i * 8)? == 0x0004_0006 {
             let at = u32_at(0x1C + i * 8)? as usize;
-            return u32_at(at + 12).map(|id| format!("{id:08X}"));
+            return u32_at(at.checked_add(12)?).map(|id| format!("{id:08X}"));
         }
     }
     None
