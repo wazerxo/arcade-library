@@ -115,7 +115,7 @@ body.bp-on { overflow: hidden; }
 .bp-panel-list small { color: var(--muted); font-size: 12px; font-weight: 600; }
 .bp-tick { flex: none; width: 17px; height: 17px; border-radius: 5px; border: 2px solid rgba(255,255,255,.35); display: grid; place-items: center; font-style: normal; }
 .bp-tick.on { background: var(--accent); border-color: var(--accent); }
-.bp-tick.on::after { content: '✓'; color: #fff; font-size: 13px; font-weight: 800; }
+.bp-tick.on::after { content: '✓'; color: var(--on-accent, #fff); font-size: 13px; font-weight: 800; }
 .bp-panel-hint { display: flex; gap: 22px; margin-top: 16px; font-size: 12px; font-weight: 800; letter-spacing: 1px; }
 .bp-panel-hint span { display: flex; align-items: center; gap: 8px; }
 .bp-panel-hint .bp-hint { gap: 8px; margin: 0; padding: 5px 9px; }

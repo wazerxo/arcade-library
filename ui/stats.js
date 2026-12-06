@@ -45,7 +45,7 @@ function statChart(ss,bs,h=170){
     if(b.tick)g+=`<text x="${x+w/2}" y="${h-6}" text-anchor="middle">${esc(b.l)}</text>`});
   return `<svg viewBox="0 0 ${W} ${h}" width="100%" role="img" aria-label="Playtime chart">${g}</svg>`;
 }
-const heatColor=s=>s<=0?'var(--panel2)':s<1800?'#1a9fff33':s<5400?'#1a9fff66':s<10800?'#1a9fffaa':'#1a9fff';
+const heatColor=s=>{const p=s<=0?0:s<1800?20:s<5400?40:s<10800?67:100;return p?`color-mix(in srgb, var(--accent) ${p}%, transparent)`:'var(--panel2)'};
 function statHeat(p,ss,sum,bounds){
   const leg=`<div class="st-legend">Less ${[0,1000,4000,8000,20000].map(s=>`<span style="background:${heatColor(s)}"></span>`).join('')} More</div>`;
   if(p.mode==='month'){const first=(new Date(p.y,p.m,1).getDay()+6)%7,n=new Date(p.y,p.m+1,0).getDate();let c=DOW.map(d=>`<div class="st-dh">${d}</div>`).join('')+'<div class="st-d blank"></div>'.repeat(first);

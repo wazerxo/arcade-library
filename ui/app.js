@@ -19,6 +19,7 @@ const getSaved=(k,d)=>{try{return JSON.parse(localStorage.getItem(k))??d}catch{r
 const desktopData=window.arcade?.getInitialData?.();
 const imported=(window.arcade?desktopData?.games||[]:window.ROM_MANIFEST||[]).map(g=>({...g,cover:g.cover||''}));
 let games=window.arcade?[...imported]:getSaved('arcade.games',imported.length?imported:sample),favorites=new Set(desktopData?.favorites||getSaved('arcade.favorites',[])),recent=desktopData?.recent||getSaved('arcade.recent',[]),collections=desktopData?.collections||getSaved('arcade.collections',[]),expandedGroups=getSaved('arcade.expandedGroups',{}),activeCollection='',activePlatform='all',listMode=false,favAZ=true,appSettings=desktopData?.settings||{},recentClearedAt='';
+window.arcadeTheme?.adopt(appSettings.theme);
 // Browser preview only: merge the ROM manifest into the saved list (the desktop app's list is already the library)
 if(imported.length&&!window.arcade){const demoTitles=new Set(sample.map(g=>g.title));games=games.filter(g=>g.path||!demoTitles.has(g.title));const byPath=new Map(games.map(x=>[x.path,x])),names=new Set(games.map(x=>x.title.toLowerCase()+'|'+x.platform));for(const g of imported){const old=byPath.get(g.path);if(old){old.platform=g.platform;old.title=g.title;continue}if(!names.has(g.title.toLowerCase()+'|'+g.platform))games.push(g)}try{localStorage.setItem('arcade.games',JSON.stringify(games))}catch{}}
 // The desktop app keeps the games in library.json; a copy left in browser storage only takes up its small space

@@ -9,6 +9,7 @@
   <link rel="stylesheet" href="inspect.css">
   <link rel="stylesheet" href="boot.css">
   <link rel="stylesheet" href="bigpicture.css">
+  <script src="theme.js"></script>
 </head>
 <body>
   <header class="topbar">
@@ -60,6 +61,7 @@
       <section id="settings-page" class="settings-page hidden">
         <h1>Settings</h1>
         <p class="stats-intro">Arcade keeps your library and playtime locally on this PC.</p>
+        <div class="settings-card"><h2>Appearance</h2><p>The colour Arcade uses for buttons, highlights and selections.</p><div class="theme-swatches" id="theme-swatches" role="group" aria-label="Colour theme"></div></div>
         <div class="settings-card"><div class="settings-card-head"><div><h2>Game folders</h2><p>Scan the folders where your games are stored.</p></div><button id="scan-games" class="primary">SCAN FOR GAMES</button></div>
           <label class="settings-field">ROM ROOT FOLDER<div class="path-picker"><input id="rom-root" placeholder="Choose the folder that holds your games"><button type="button" id="browse-rom-root">BROWSE</button></div></label><p id="scan-status" class="settings-note">Arcade scans the console subfolders inside it.</p><p id="removed-note" class="settings-note hidden"><span></span> <button type="button" class="quiet" id="restore-removed">BRING THEM BACK</button></p></div>
         <div class="settings-card" id="igdb-card"><div class="settings-card-head"><div><h2>Game info and art</h2><p>Covers, screenshots and descriptions from IGDB, and wide banners from SteamGridDB, using your own free keys.</p></div><button id="igdb-fetch" class="primary">GET GAME INFO</button></div>
