@@ -1104,15 +1104,49 @@ export function createStage(canvas) {
     camera.lookAt(0, h * .46, 0);
     if (rimColor) rim.color.set(rimColor);
     sway = size.z * 3 < Math.max(size.x, size.y) ? .34 : .56;
+    // The model's own box, upright and unturned, for framing it while it sways
+    turn.rotation.y = 0;
+    turn.position.y = 0;
+    turn.scale.setScalar(1);
+    turn.updateMatrixWorld(true);
+    bounds = new THREE.Box3().setFromObject(model);
+    frame_(camera.aspect);
     shownAt = performance.now();
+  }
+
+  // Frames the console in the middle of the canvas, as big as fits, wherever its sway takes it: the corners
+  // of its box at every angle it turns through, seen by the camera, give the part of the picture to show.
+  let bounds = null;
+  const FILL = .8;
+  function frame_(aspect) {
+    camera.clearViewOffset();
+    camera.aspect = aspect;
+    camera.updateProjectionMatrix();
+    camera.updateMatrixWorld(true);
+    if (!bounds) return;
+    const p = new THREE.Vector3();
+    let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
+    for (let i = 0; i <= 12; i++) {
+      const a = -.35 + sway * (i / 6 - 1), cos = Math.cos(a), sin = Math.sin(a);
+      for (const bob of [.14 - .035, .14 + .035]) {
+        for (const x of [bounds.min.x, bounds.max.x]) for (const y of [bounds.min.y, bounds.max.y]) for (const z of [bounds.min.z, bounds.max.z]) {
+          p.set(x * cos + z * sin, y + bob, -x * sin + z * cos).project(camera);
+          x0 = Math.min(x0, p.x); x1 = Math.max(x1, p.x); y0 = Math.min(y0, p.y); y1 = Math.max(y1, p.y);
+        }
+      }
+    }
+    // In a 1000-unit tall picture (NDC runs -1..1 each way): the window around that part, the canvas's shape
+    const H = 1000, W = H * aspect;
+    const w = Math.max((x1 - x0) / 2 * W / FILL, (y1 - y0) / 2 * H / FILL * aspect), h = w / aspect;
+    const cx = (x0 + x1) / 4 * W + W / 2, cy = H / 2 - (y0 + y1) / 4 * H;
+    camera.setViewOffset(W, H, cx - w / 2, cy - h / 2, w, h);
   }
 
   function resize() {
     const { clientWidth: w, clientHeight: h } = canvas;
     if (!w || !h) return;
     renderer.setSize(w, h, false);
-    camera.aspect = w / h;
-    camera.updateProjectionMatrix();
+    frame_(w / h);
   }
 
   const ease = x => 1 - Math.pow(1 - x, 3);
@@ -1141,8 +1175,7 @@ export function createStage(canvas) {
     turn.position.y = .14;
     turn.scale.setScalar(1);
     renderer.setSize(960, 720, false);
-    camera.aspect = 4 / 3;
-    camera.updateProjectionMatrix();
+    frame_(4 / 3);
     renderer.render(scene, camera);
     const pic = canvas.toDataURL('image/png');
     resize();
