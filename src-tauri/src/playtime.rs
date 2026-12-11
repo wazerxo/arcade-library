@@ -40,6 +40,12 @@ re!(NAME_ID, r"(?i)\[([0-9a-f]{16})\]");
 // GameCube/Wii: 6-character disc ID at the start of the disc image.
 // Switch and Wii U: the title ID written in the file or folder name.
 pub fn game_id(game: &Game) -> Option<String> {
+    // Store games by their store's ID (Steam's playtime is kept by app ID)
+    match game.platform() {
+        crate::stores::STEAM => return Some(game.str("steamAppId").to_string()).filter(|id| !id.is_empty()),
+        crate::stores::EPIC => return Some(game.str("epicApp").to_string()).filter(|id| !id.is_empty()),
+        _ => {}
+    }
     let path = Path::new(game.path()?);
     let ext = ext_of(path);
     let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
@@ -450,6 +456,9 @@ pub fn collect(app_data: &Path, documents: Option<&Path>, emulators: &Map<String
     for dir in existing_dirs(retroarch) {
         sources.push((&["RetroArch"], read_retroarch(&retroarch_log_dir(&dir))));
     }
+
+    // Steam times its own games
+    sources.push((&[crate::stores::STEAM], crate::stores::steam_playtime()));
 
     // Recomp Launcher times every recomp it starts
     let recomps: Records = crate::recomp::playtime(app_data)

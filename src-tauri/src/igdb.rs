@@ -28,10 +28,11 @@ fn slug(platform: &str) -> Option<&'static str> {
         "PS3" => "ps3",
         "Xbox" => "xbox",
         "Xbox 360" => "xbox360",
+        "Steam" | "Epic Games" => "win",
         _ => return None,
     })
 }
-const SLUGS: [&str; 11] = ["3ds", "nds", "wii", "wiiu", "ngc", "switch", "switch-2", "ps2", "ps3", "xbox", "xbox360"];
+const SLUGS: [&str; 12] = ["3ds", "nds", "wii", "wiiu", "ngc", "switch", "switch-2", "ps2", "ps3", "xbox", "xbox360", "win"];
 
 #[derive(Default)]
 pub struct Session {
@@ -264,7 +265,9 @@ async fn apply(st: &AppState, title: &str, row: &Value, keep_matched: bool) -> R
     if keep_matched && game.get("info").is_some_and(|i| crate::db::truthy(&i["igdbId"])) {
         return Ok(Some(game_update(game)));
     }
-    if let Some(cover) = cover {
+    // Steam's own cover (stores.rs) stays: it's the one Steam shows
+    let steam_cover = game.str("coverSource") == crate::stores::STEAM && !game.str("cover").is_empty();
+    if let Some(cover) = cover.filter(|_| !steam_cover) {
         game.set("cover", cover);
     } else {
         // This entry has no cover. One left by another IGDB entry (media/<its id>/, a wrong match) goes; a cover
@@ -277,7 +280,7 @@ async fn apply(st: &AppState, title: &str, row: &Value, keep_matched: bool) -> R
             game.set("cover", "");
         }
     }
-    if game.str("heroSource") != "SteamGridDB" {
+    if game.str("heroSource") != "SteamGridDB" && game.str("heroSource") != crate::stores::STEAM {
         game.set("hero", "");
         game.set("heroSource", "");
     }

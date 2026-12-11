@@ -1,7 +1,7 @@
 // Stats page: playtime by month, year or all time, from the sessions Arcade records when it
 // launches a game. Emulator totals have no dates, so that time only counts in "All time".
 // Loaded before app.js; it uses app.js globals (games, $, esc, coverHTML, playSeconds, openGame) only when it runs.
-const STAT_COLORS={'3DS':'#4cc38a','DS':'#8fd16a','Switch 2':'#ffb224','Switch':'#ff6369','GameCube / Wii':'#9b8afb','GameCube':'#9b8afb','Wii':'#c7cbd0','Wii U':'#1a9fff','PS2':'#3dd6d0','PS3':'#5b8def','Xbox':'#5fc35f','Xbox 360':'#a3d65c','Recomp':'#f97316','RetroArch':'#e879c6','Other':'#858a8f'};
+const STAT_COLORS={'3DS':'#4cc38a','DS':'#8fd16a','Switch 2':'#ffb224','Switch':'#ff6369','GameCube / Wii':'#9b8afb','GameCube':'#9b8afb','Wii':'#c7cbd0','Wii U':'#1a9fff','PS2':'#3dd6d0','PS3':'#5b8def','Xbox':'#5fc35f','Xbox 360':'#a3d65c','Recomp':'#f97316','Steam':'#66c0f4','Epic Games':'#d6d6d6','RetroArch':'#e879c6','Other':'#858a8f'};
 const MON=['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'],MONL=['January','February','March','April','May','June','July','August','September','October','November','December'],DOW=['Mon','Tue','Wed','Thu','Fri','Sat','Sun'];
 const statPeriod=(()=>{const now=new Date(),p={mode:'year',y:now.getFullYear(),m:now.getMonth()};try{Object.assign(p,JSON.parse(localStorage.getItem('arcade.statsPeriod'))||{})}catch{}return p})();
 let statChosen=false; // true once a view is picked this run

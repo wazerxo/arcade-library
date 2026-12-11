@@ -18,6 +18,7 @@ mod recomp;
 mod retro;
 mod secrets;
 mod sgdb;
+mod stores;
 mod text;
 
 use db::{as_int, iso_now, Db, GameExt};
@@ -204,10 +205,11 @@ async fn scan(st: St<'_>) -> Res<Value> {
     blocking(&st, |st| {
         let mut db = st.db();
         let root = db.rom_root();
-        if root.is_empty() {
+        // Steam and Epic games are found without a game folder
+        if root.is_empty() && stores::find().is_empty() {
             return Err("Choose your game folder first.".to_string());
         }
-        if !std::path::Path::new(&root).is_dir() {
+        if !root.is_empty() && !std::path::Path::new(&root).is_dir() {
             return Err(format!("The game folder could not be found: {root}"));
         }
         Ok(scan_result(library::scan_roms(st, &mut db, library::Accept::Auto)))
@@ -420,7 +422,7 @@ async fn storage(st: St<'_>) -> Res<Value> {
     blocking(&st, |st| {
         let (games, root) = {
             let db = st.db();
-            (db.games.iter().map(|g| (g.title().to_string(), g.path().map(String::from))).collect::<Vec<_>>(), db.rom_root())
+            (db.games.clone(), db.rom_root())
         };
         library::storage(&games, &root)
     })

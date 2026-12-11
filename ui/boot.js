@@ -14,6 +14,9 @@
     'PS3': { name: 'PlayStation 3', theme: 'ps3', emblem: '<div class="boot-ps3"><i></i></div>' },
     'Xbox': { name: 'Xbox', theme: 'xbox', emblem: '<div class="boot-xbox"><i></i></div>' },
     'Xbox 360': { name: 'Xbox 360', theme: 'xbox360', emblem: '<div class="boot-x360"><i></i><b></b></div>' },
+    // PC games started through their store
+    'Steam': { name: 'Steam', theme: 'steam', verb: 'OPENING', emblem: '<div class="boot-pc"><i></i><b></b></div>' },
+    'Epic Games': { name: 'Epic Games', theme: 'epic', verb: 'OPENING', emblem: '<div class="boot-pc"><i></i><b></b></div>' },
     'RetroArch': { name: 'RetroArch', theme: 'retro', emblem: '<div class="boot-disc"></div>' },
     'Recomp': { name: 'Recomp', theme: 'retro', emblem: '<div class="boot-disc"></div>' },
     'Other': { name: 'Game', theme: 'retro', emblem: '<div class="boot-disc"></div>' }
@@ -71,7 +74,7 @@
     if (!model) { $b('boot-emblem').innerHTML = look.emblem; window.boot3d?.hide(); } // a 3D console from a skipped launch stops drawing
     $b('boot-emblem').classList.toggle('model', model);
     el.classList.toggle('has-model', model);
-    $b('boot-eyebrow').textContent = `BOOTING ${look.name.toUpperCase()}`;
+    $b('boot-eyebrow').textContent = `${look.verb || 'BOOTING'} ${look.name.toUpperCase()}`;
     $b('boot-console').textContent = look.name;
     $b('boot-console').classList.toggle('long', look.name.length > 9); // "PlayStation 2" needs a smaller size to fit
     $b('boot-title').textContent = g.info?.name || title;

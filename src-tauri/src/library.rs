@@ -1,7 +1,7 @@
 // Scanning the ROM folders, launching games and timing how long they run.
 use crate::db::{iso, iso_now, Db, Game, GameExt};
 use crate::playtime::{self, ext_of};
-use crate::{recomp, retro};
+use crate::{recomp, retro, stores};
 use crate::text::re;
 use crate::AppState;
 use serde_json::{json, Map, Value};
@@ -123,7 +123,7 @@ fn path_key(p: &str) -> String {
     std::path::absolute(p).map(|a| a.to_string_lossy().to_lowercase()).unwrap_or_else(|_| p.to_lowercase())
 }
 
-fn new_game(title: String, platform: &str, path: &Path) -> Game {
+pub(crate) fn new_game(title: String, platform: &str, path: &Path) -> Game {
     let mut g = Map::new();
     g.set("title", title);
     g.set("platform", platform);
@@ -249,6 +249,8 @@ fn find_games(db: &Db, app_data: &Path) -> Vec<Game> {
         });
     }
     found.extend(scan_retro(&root, &db.emulator("RetroArch")));
+    // Games installed through Steam and the Epic Games Store
+    found.extend(stores::find());
     // Skip games removed from the library with their files kept.
     let removed: HashSet<String> = removed_paths(db).into_iter().collect();
     found.retain(|g| g.path().is_none_or(|p| !removed.contains(&path_key(p))));
@@ -474,7 +476,8 @@ pub fn scan_roms(st: &AppState, db: &mut Db, accept: Accept) -> Scan {
                 }
                 // Its recomps follow the launcher (one installed or removed, a new version, a program that moved).
                 // recompId, recompVersion and recompProgram were Arcade 2.2.8's way of keeping one recomp.
-                for key in ["recomps", "recompIgdb", "recompId", "recompVersion", "recompProgram"] {
+                // A store game's ID and size follow its store's records too
+                for key in ["recomps", "recompIgdb", "recompId", "recompVersion", "recompProgram", "steamAppId", "epicApp", "sizeOnDisk"] {
                     match g.get(key) {
                         Some(v) => m.set(key, v.clone()),
                         None => {
@@ -501,11 +504,15 @@ pub fn scan_roms(st: &AppState, db: &mut Db, accept: Accept) -> Scan {
     // Only recomps of games kept: one whose console game is waiting to be picked (or wasn't picked) stays a game of its own
     found_keys.extend(result.iter().flat_map(recomp_dirs).map(|d| path_key(&d)));
     for old in &db.games {
-        if old.path().is_none_or(|p| !found_keys.contains(&path_key(p)) && !file_deleted(Path::new(p))) {
+        // A store game the store no longer lists was uninstalled (its folder can stay behind, with saves). One on a
+        // drive that isn't plugged in stays.
+        let uninstalled = |p: &str| stores::is_store(old.platform()) && Path::new(p).parent().is_some_and(Path::is_dir);
+        if old.path().is_none_or(|p| !found_keys.contains(&path_key(p)) && !file_deleted(Path::new(p)) && !uninstalled(p)) {
             result.push(old.clone());
         }
     }
     unique_titles(&mut result, &added);
+    stores::add_steam_art(&mut result, &st.media_dir);
     follow_renames(db, &result);
     db.games = result;
     import_playtime(st, db);
@@ -620,6 +627,8 @@ pub fn emulator_name(executable: &str) -> String {
         "melonds" => "melonDS",
         "xemu" => "xemu",
         "xenia_canary" | "xenia" | "xenia_canary_mousehook" => "Xenia",
+        "steam" | "steam.sh" => "Steam",
+        "epicgameslauncher" => "Epic Games",
         s if s.starts_with("recomplauncher") || s.starts_with("recomp-launcher") => "Recomp Launcher",
         _ => "",
     };
@@ -638,6 +647,9 @@ fn emulator_paths(db: &Db, game: &Game) -> Vec<String> {
     if game.platform() == recomp::PLATFORM {
         let launcher = recomp::launcher(&db.emulator("Recomp Launcher")).map(|p| p.to_string_lossy().into_owned());
         return launcher.or_else(|| recomps_of(game).first().and_then(|r| r["program"].as_str()).map(String::from)).into_iter().filter(|p| !p.is_empty()).collect();
+    }
+    if stores::is_store(game.platform()) {
+        return stores::client(game.platform()).into_iter().collect();
     }
     let keys: Vec<&str> = match game.platform() {
         "Switch 2" => vec!["Switch 2 · Fritchii", "Switch 2 · Lichii"],
@@ -663,11 +675,17 @@ fn path_size(target: &Path) -> std::io::Result<u64> {
 /// For the Storage page: each game's size on disk (by title; null when its file is missing), and the space on
 /// the drive of the ROM folder.
 /// Takes (title, path) pairs, so the library isn't locked while thousands of files are measured.
-pub fn storage(games: &[(String, Option<String>)], root: &str) -> Value {
-    let sizes: Map<String, Value> = games
-        .iter()
-        .map(|(title, path)| (title.clone(), path.as_deref().and_then(|p| path_size(Path::new(p)).ok()).map(Value::from).unwrap_or(Value::Null)))
-        .collect();
+/// A game's size: what its store recorded (a PC game can be tens of thousands of files), else counted on disk.
+pub fn game_size(game: &Game) -> Option<u64> {
+    let recorded = game.num("sizeOnDisk");
+    if stores::is_store(game.platform()) && recorded > 0.0 {
+        return Some(recorded as u64);
+    }
+    path_size(Path::new(game.path()?)).ok()
+}
+
+pub fn storage(games: &[Game], root: &str) -> Value {
+    let sizes: Map<String, Value> = games.iter().map(|g| (g.title().to_string(), game_size(g).map(Value::from).unwrap_or(Value::Null))).collect();
     let (free, total) = disk_space(root).unwrap_or((0, 0));
     json!({ "sizes": sizes, "root": root, "free": free, "total": total })
 }
@@ -714,30 +732,46 @@ pub fn details(db: &Db, title: &str) -> Value {
     if let Ok(info) = fs::metadata(path) {
         d["exists"] = true.into();
         d["isFolder"] = info.is_dir().into();
-        d["size"] = path_size(Path::new(path)).map(Value::from).unwrap_or(Value::Null);
+        d["size"] = game_size(&game).map(Value::from).unwrap_or(Value::Null);
         d["titleId"] = playtime::game_id(&game).map(Value::from).unwrap_or(Value::Null);
     }
     d
 }
 
-/// After a recomp starts through Recomp Launcher, its playtime is read again whenever the launcher saves its
-/// library (it does when the game closes), for up to 12 hours, so the game page and Recent stay current.
-fn follow_launcher_playtime(app: AppHandle, st: Arc<AppState>) {
+/// Who times a game Arcade starts but doesn't time itself, and so whose records are followed.
+#[derive(Clone, Copy)]
+enum Timer {
+    RecompLauncher = 0,
+    Steam = 1,
+}
+
+/// After a recomp starts through Recomp Launcher, or a game through Steam, its playtime is read again whenever
+/// that program saves its records (they do when the game closes), for up to 12 hours, so the game page and
+/// Recent stay current.
+fn follow_launcher_playtime(app: AppHandle, st: Arc<AppState>, timer: Timer) {
     use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-    static FOLLOWING: AtomicBool = AtomicBool::new(false);
-    // Until when (Unix seconds): each recomp started moves it 12 hours on, also while already following
-    static UNTIL: AtomicU64 = AtomicU64::new(0);
+    static FOLLOWING: [AtomicBool; 2] = [AtomicBool::new(false), AtomicBool::new(false)];
+    // Until when (Unix seconds): each game started moves it 12 hours on, also while already following
+    static UNTIL: [AtomicU64; 2] = [AtomicU64::new(0), AtomicU64::new(0)];
+    let (following, until) = (&FOLLOWING[timer as usize], &UNTIL[timer as usize]);
     let unix = || std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs());
-    let Some(file) = recomp::library_file(&st.app_data) else { return };
-    UNTIL.store(unix() + 12 * 3600, Ordering::SeqCst);
-    if FOLLOWING.swap(true, Ordering::SeqCst) {
+    let files: Vec<PathBuf> = match timer {
+        Timer::RecompLauncher => recomp::library_file(&st.app_data).into_iter().collect(),
+        Timer::Steam => stores::steam_playtime_files(),
+    };
+    if files.is_empty() {
         return;
     }
-    let changed_at = move || fs::metadata(&file).and_then(|m| m.modified()).ok();
+    until.store(unix() + 12 * 3600, Ordering::SeqCst);
+    if following.swap(true, Ordering::SeqCst) {
+        return;
+    }
+    // The newest change of any of the files
+    let changed_at = move || files.iter().filter_map(|f| fs::metadata(f).and_then(|m| m.modified()).ok()).max();
     std::thread::spawn(move || {
         let mut seen = changed_at();
         loop {
-            while unix() < UNTIL.load(Ordering::SeqCst) {
+            while unix() < until.load(Ordering::SeqCst) {
                 std::thread::sleep(std::time::Duration::from_secs(15));
                 let now = changed_at();
                 if now == seen {
@@ -747,14 +781,18 @@ fn follow_launcher_playtime(app: AppHandle, st: Arc<AppState>) {
                 let mut db = st.db();
                 if import_playtime(&st, &mut db) {
                     st.write(&db);
-                    for g in db.games.iter().filter(|g| g.contains_key("recompSeconds")) {
+                    let followed = |g: &&Game| match timer {
+                        Timer::RecompLauncher => g.contains_key("recompSeconds"),
+                        Timer::Steam => g.platform() == stores::STEAM,
+                    };
+                    for g in db.games.iter().filter(followed) {
                         let _ = app.emit("arcade:playtime", playtime_update(g, &db.recent));
                     }
                 }
             }
-            FOLLOWING.store(false, Ordering::SeqCst);
+            following.store(false, Ordering::SeqCst);
             // A recomp started just as the time ran out: keep following
-            if unix() >= UNTIL.load(Ordering::SeqCst) || FOLLOWING.swap(true, Ordering::SeqCst) {
+            if unix() >= until.load(Ordering::SeqCst) || following.swap(true, Ordering::SeqCst) {
                 break;
             }
         }
@@ -778,6 +816,24 @@ pub fn launch(app: &AppHandle, st: &Arc<AppState>, title: &str, choice: Option<&
     let mut db = st.db();
     let game = db.game(title).ok_or("Game not found in library.")?;
     let platform = game.platform().to_string();
+    // A Steam or Epic game starts through its store, which also times it (Steam's playtime is read back)
+    if stores::is_store(&platform) {
+        if game.path().is_some_and(|p| !Path::new(p).exists()) {
+            return Err(format!("This game's folder could not be found:\n{}\nIs it still installed in {platform}?", game.path().unwrap_or("")));
+        }
+        let url = stores::launch_url(game)?;
+        tauri_plugin_opener::open_url(&url, None::<&str>).map_err(|e| format!("Could not open {platform}: {e}"))?;
+        if let Some(g) = db.game_mut(title) {
+            g.set("lastPlayed", iso_now());
+        }
+        db.bump_recent(title);
+        st.write(&db);
+        drop(db);
+        if platform == stores::STEAM {
+            follow_launcher_playtime(app.clone(), st.clone(), Timer::Steam);
+        }
+        return Ok(json!({ "started": true, "emulator": platform }));
+    }
     // A recomp: the one chosen ("recomp:<id>"), or a Recomp game's own (kept as recompId by Arcade 2.2.8)
     let wanted = choice.and_then(|c| c.strip_prefix("recomp:"));
     let picked = recomps_of(game).into_iter().find(|r| wanted.is_none_or(|w| r["id"] == w)).filter(|_| wanted.is_some() || platform == recomp::PLATFORM);
@@ -810,7 +866,7 @@ pub fn launch(app: &AppHandle, st: &Arc<AppState>, title: &str, choice: Option<&
             db.bump_recent(title);
             st.write(&db);
             drop(db);
-            follow_launcher_playtime(app.clone(), st.clone());
+            follow_launcher_playtime(app.clone(), st.clone(), Timer::RecompLauncher);
             return Ok(json!({ "started": true, "emulator": "Recomp Launcher" }));
         }
         // Without the launcher: the recomp's own program, timed like an emulator
@@ -1021,12 +1077,16 @@ pub fn delete_game(st: &AppState, title: &str, delete_files: bool, hwnd: isize) 
 /// without, they're remembered as removed so scans skip them. Returns how many removed games are remembered.
 pub fn delete_games(st: &AppState, titles: &[String], delete_files: bool, hwnd: isize) -> Result<usize, String> {
     let wanted: HashSet<&str> = titles.iter().map(String::as_str).collect();
-    let (paths, root, recomps) = {
+    let (paths, root, recomps, store) = {
         let db = st.db();
         let picked = || db.games.iter().filter(|g| wanted.contains(g.title()));
         let paths: Vec<PathBuf> = picked().filter_map(|g| g.path().map(PathBuf::from)).collect();
-        (paths, PathBuf::from(db.rom_root()), picked().any(|g| g.platform() == recomp::PLATFORM))
+        let store = picked().find(|g| stores::is_store(g.platform())).map(|g| g.platform().to_string());
+        (paths, PathBuf::from(db.rom_root()), picked().any(|g| g.platform() == recomp::PLATFORM), store)
     };
+    if let Some(store) = store.filter(|_| delete_files) {
+        return Err(format!("{store} games are uninstalled in {store}. Untick deleting the files to only take them out of Arcade."));
+    }
     // A recomp's folder holds its saves, and Recomp Launcher keeps track of its files
     if delete_files && recomps {
         return Err("Recomps are uninstalled in Recomp Launcher, which also takes care of their saves. Untick deleting the files to only take them out of Arcade.".into());
