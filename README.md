@@ -100,7 +100,7 @@ A game page shows the game's version, and **Add-ons** opens its updates and DLC 
 
 Pressing Play shows a short launch screen in the console's colours, with the game's box, "Booting GameCube · Starting in Dolphin" and a progress bar, then fades to black as the emulator's window opens. Click it or press **Esc** to skip it; the game still starts.
 
-The console turns slowly beside it as a 3D model, built in code with [three.js](https://threejs.org) (MIT licence, in `ui/vendor/three`): GameCube, Wii, Wii U, Switch, Switch 2, 3DS, DS, PS1, PS2, PS3, Xbox, Xbox 360, NES, SNES, N64, Game Boy, Game Boy Advance and Mega Drive. Other consoles keep their flat emblem.
+The console's real photo stands beside it, in front of a wall of its games; the GameCube turns, in pictures of a model measured from a real one. The photos are from Wikimedia Commons (`ui/consoles/CREDITS.md`).
 
 ## Inspect
 
@@ -113,6 +113,10 @@ The console turns slowly beside it as a 3D model, built in code with [three.js](
 ## Big Picture
 
 **BIG PICTURE** in the top bar, or the **PS** / **Xbox** button on a controller, shows your games as boxes on shelves, one shelf per console, for playing from the couch. The selected box slides off the shelf and turns to show its cover. Real spines come from the box scans above, which Big Picture downloads in the background for games that don't have them yet.
+
+It opens with one console at a time: a list of logos, and the chosen console in front of a wall of its games. **A** / **Enter** opens its shelf, **B** / **Esc** comes back. **Settings › Big Picture** can make it open straight on the shelves instead.
+
+On the home page, **Your consoles** has four looks (cards, cards with games, box sides, turning boxes), chosen in Settings or with the buttons beside the heading.
 
 - **Shelves** (△ / Y, or **S**) chooses which consoles get a shelf, and whether Recently played is shown; □ / X (or **A**) unticks or ticks them all.
 - Controller: d-pad or stick to move, **L1 / R1** (**LB / RB**) to change shelf, **✕** (**A**) to open the box in Inspect, **□** (**X**) to play, **○** (**B**) to leave. Inspect works with the controller too, and the button hints switch to your controller's buttons once you use it.

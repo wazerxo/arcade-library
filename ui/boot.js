@@ -27,7 +27,7 @@
   const el = document.createElement('div');
   el.id = 'boot';
   el.className = 'boot hidden';
-  el.innerHTML = `<div class="boot-box" id="boot-box"></div>
+  el.innerHTML = `<div class="boot-wall" id="boot-wall"></div><div class="boot-box" id="boot-box"></div>
     <div class="boot-text"><span class="boot-eyebrow" id="boot-eyebrow"></span><h1 id="boot-console"></h1><h2 id="boot-title"></h2><p id="boot-status"></p><div class="boot-bar"><i id="boot-bar"></i></div></div>
     <div class="boot-emblem" id="boot-emblem"></div><div class="boot-black"></div>`;
   document.body.appendChild(el);
@@ -48,13 +48,32 @@
     if (art.full) return `<div class="boot-sleeve" style="background-image:url(&quot;${esc(String(art.full).replace(/["'\\\n]/g, c => '%' + c.charCodeAt(0).toString(16).padStart(2, '0')))}&quot;)"></div>`;
     return g.cover ? `<img src="${esc(g.cover)}" alt="">` : `<div class="boot-nocover">${esc(g.info?.name || g.title)}</div>`;
   }
+  // The GameCube turns once as it comes in: 66 pictures of a model measured from a real one (consoles/spin)
+  let spin = 0, turns = null;
+  async function turnCube(box, turning) {
+    const count = 66;
+    turns ||= Promise.all(Array.from({ length: count }, (_, i) => { const m = new Image(); m.src = `consoles/spin/${String(i).padStart(3, '0')}.webp`; return m.decode().then(() => m); }));
+    const pictures = await turns.catch(() => (turns = null));
+    if (!pictures || turning !== spin) return;
+    const canvas = document.createElement('canvas'), c = canvas.getContext('2d'), began = performance.now();
+    canvas.className = 'boot-photo turning'; canvas.width = 640; canvas.height = 528;
+    let shown = -1;
+    const step = now => {
+      if (turning !== spin) return;
+      const i = Math.max(0, Math.min(count - 1, Math.floor((now - began) / 33)));
+      if (i !== shown) { shown = i; c.clearRect(0, 0, 640, 528); c.drawImage(pictures[i], 0, 0); }
+      if (i < count - 1) requestAnimationFrame(step);
+    };
+    step(began);
+    box.replaceChildren(canvas);
+  }
   const later = (ms, fn) => timers.push(setTimeout(fn, ms));
   function stop() {
     timers.forEach(clearTimeout);
     timers = [];
     skipWait?.(); // skipped while waiting to launch: the launch still goes ahead
     el.classList.remove('shown', 'black');
-    later(450, () => { el.classList.add('hidden'); window.boot3d?.hide(); });
+    later(450, () => { el.classList.add('hidden'); spin++; });
     running = null;
   }
 
@@ -67,13 +86,18 @@
     timers = [];
     el.className = `boot theme-${look.theme}`;
     $b('boot-box').innerHTML = boxHTML(g);
-    // The console in 3D (boot3d.js) when there is a model for it, otherwise its flat emblem
+    // The console's own picture when there is one, otherwise its flat emblem, over a wall of its games
     let platform = g.platform;
     if (platform === 'GameCube / Wii') platform = look.name === 'Wii' ? 'Wii' : 'GameCube';
-    const model = !!window.boot3d?.show(platform, $b('boot-emblem'));
-    if (!model) { $b('boot-emblem').innerHTML = look.emblem; window.boot3d?.hide(); } // a 3D console from a skipped launch stops drawing
-    $b('boot-emblem').classList.toggle('model', model);
-    el.classList.toggle('has-model', model);
+    const photo = consolePhoto(platform, true), turning = ++spin;
+    $b('boot-emblem').innerHTML = photo ? `<img class="boot-photo" src="${photo}" alt="">` : look.emblem;
+    if (platform === 'GameCube') turnCube($b('boot-emblem'), turning);
+    $b('boot-emblem').classList.toggle('model', !!photo);
+    el.classList.toggle('has-model', !!photo);
+    el.style.cssText = look.theme === 'retro' && CONSOLE_COLOURS[platform] ? `--c:${consoleColour(platform)};--bg1:oklch(from var(--c) min(l, .5) c h);--bg2:oklch(from var(--c) .28 calc(c * .8) h);--bg3:oklch(from var(--c) .13 calc(c * .5) h)` : '';
+    $b('boot-wall').style.backgroundImage = '';
+    $b('boot-wall').classList.remove('on');
+    walls.wall(wallPictures(shownGames[platform])).ready.then(url => { if (url && turning === spin) { $b('boot-wall').style.backgroundImage = `url("${url}")`; $b('boot-wall').classList.add('on'); } });
     $b('boot-eyebrow').textContent = `${look.verb || 'BOOTING'} ${look.name.toUpperCase()}`;
     $b('boot-console').textContent = look.name;
     $b('boot-console').classList.toggle('long', look.name.length > 9); // "PlayStation 2" needs a smaller size to fit

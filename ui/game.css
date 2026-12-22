@@ -1,0 +1,103 @@
+/* ---------- A game's page ---------- */
+.game-page { margin: calc(var(--topbar) * -1) calc(var(--gutter) * -1) 0; }
+.game-hero { position: relative; display: flex; align-items: flex-end; min-height: max(430px, 56vh); padding: 110px var(--gutter) 30px; overflow: hidden; perspective: 1400px; }
+.game-hero > .hero-art { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: 50% 28%; mask: linear-gradient(#000 52%, #0000 98%); }
+.game-hero > .hero-art:not(.banner) { filter: blur(30px) brightness(.6); scale: 1.15; }
+.game-hero::after { content: ''; position: absolute; inset: 0; pointer-events: none; background: linear-gradient(to top, var(--bg) 2%, oklch(from var(--bg) l c h / .72) 26%, #0000 62%), linear-gradient(oklch(from var(--chrome) l c h / .6), #0000 110px); }
+/* No art at all: a lower header in the console maker's colour */
+.game-hero:not(:has(.hero-art)) { min-height: 0; padding-top: 128px; background: linear-gradient(100deg, oklch(from var(--accent) .34 calc(c * .55) h), #0000 75%); }
+.game-hero:not(:has(.hero-art))::after { background: linear-gradient(to top, var(--bg), #0000 60%); }
+.back-button { position: absolute; z-index: 3; top: calc(var(--topbar) + 12px); left: var(--gutter); display: flex; align-items: center; gap: 5px; height: 34px; padding: 0 14px 0 8px; border: 0; border-radius: var(--r); background: oklch(from var(--chrome) l c h / .8); color: var(--text); font-size: 13.5px; font-weight: 600; }
+.back-button:hover { background: var(--chrome); color: var(--bright); }
+.back-button.banner-button { left: auto; right: var(--gutter); padding: 0 14px; opacity: 0; transition: opacity .16s; }
+.game-hero:hover .banner-button, .banner-button:focus-visible { opacity: 1; }
+.game-hero-inner { position: relative; z-index: 1; display: flex; align-items: flex-end; gap: 38px; min-width: 0; width: 100%; }
+.game-hero-text { min-width: 0; padding-bottom: 6px; }
+.game-console { font-size: 16px; font-weight: 600; color: var(--accent); text-shadow: 0 1px 8px #000a; }
+.game-hero-text h1 { margin: 6px 0 16px; max-width: 16em; font-size: clamp(34px, 4.6vw, 68px); line-height: 1; font-weight: 780; font-stretch: 116%; letter-spacing: -.025em; color: var(--bright); text-wrap: balance; text-shadow: 0 2px 24px #0009; overflow-wrap: break-word; }
+.game-hero-text h1.long { font-size: clamp(28px, 3.3vw, 48px); }
+.game-chips { display: flex; flex-wrap: wrap; gap: 5px 18px; font-size: 14.5px; color: var(--text); text-shadow: 0 1px 8px #000a; }
+
+/* The box: front and spine, turned a little, following the pointer. A click opens Inspect. */
+.game-poster { flex: none; width: 186px; aspect-ratio: 2 / 3; margin-left: 14px; perspective: 1100px; cursor: zoom-in; }
+.gbox { --t: calc(186px * var(--depth)); position: relative; width: 100%; height: 100%; transform-style: preserve-3d; transform: rotateX(calc(var(--rx, 0) * -10deg)) rotateY(calc(24deg - var(--ry, 0) * 16deg)); transition: transform .35s ease-out; }
+.gbox-front { position: absolute; inset: 0; overflow: hidden; border-radius: 1px 5px 5px 1px; background: var(--panel2); transform: translateZ(calc(var(--t) / 2)); box-shadow: inset 0 0 0 1px #fff2; }
+.gbox-front img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.gbox-front::after { content: ''; position: absolute; inset: 0; background: linear-gradient(100deg, #fff3, #fff0 24%); }
+.gbox-spine { position: absolute; inset: 0 auto 0 0; width: var(--t); display: flex; align-items: center; justify-content: center; overflow: hidden; background: linear-gradient(90deg, #0006, #0002) var(--plastic); transform: translateX(-50%) rotateY(-90deg); border-radius: 3px 0 0 3px; }
+.gbox-spine b { writing-mode: vertical-rl; max-height: 90%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: calc(var(--t) * .5); font-weight: 700; font-stretch: 80%; color: #fff; }
+.gbox-spine.light b { color: #222; }
+
+/* Play, and what matters before playing */
+.game-bar { display: flex; align-items: center; flex-wrap: wrap; gap: 16px 34px; margin: 0 var(--gutter); padding: 4px 0 24px; border-bottom: 1px solid var(--line); }
+.game-bar .play-big { height: 56px; padding: 0 44px 0 34px; font-size: 20px; }
+.game-bar .play-big .i { width: 21px; height: 21px; }
+.game-stat { display: flex; flex-direction: column; min-width: 0; font-size: 15.5px; }
+.game-stat b { font-size: 13px; font-weight: 500; color: var(--muted); }
+.game-stat span { color: var(--text); font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.game-bar-actions { margin-left: auto; display: flex; gap: 8px; }
+.game-bar-actions .bar-button { height: 42px; }
+#game-folder, .bar-button.heart { width: 42px; padding: 0; }
+.bar-button.heart.on { color: var(--accent); }
+
+.game-columns { display: grid; grid-template-columns: minmax(0, 1fr) 332px; gap: 56px; align-items: start; padding: 32px var(--gutter) 10px; }
+.game-main { display: grid; gap: 44px; min-width: 0; }
+.game-panel h3 { margin: 0 0 14px; font-size: 20px; font-weight: 700; font-stretch: 110%; letter-spacing: -.01em; color: var(--text); }
+.game-side { display: grid; gap: 0; min-width: 0; padding: 4px 22px; border-radius: 10px; background: var(--panel); }
+.game-side .game-panel { padding: 20px 0; }
+.game-side .game-panel + .game-panel { border-top: 1px solid var(--line); }
+.game-side .game-panel h3 { font-size: 16px; margin-bottom: 10px; }
+.panel-hint { margin: -4px 0 12px; font-size: 13px; color: var(--muted); }
+.panel-subhead { margin: 0 0 6px; }
+
+.shots { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
+.shots button { padding: 0; border: 0; border-radius: var(--r); overflow: hidden; aspect-ratio: 16 / 9; background: var(--panel2); }
+.shots button:first-child { grid-area: span 2 / span 2; }
+.shots img { width: 100%; height: 100%; object-fit: cover; display: block; transition: scale .4s var(--ease); }
+.shots button:hover img { scale: 1.04; }
+.game-summary { margin: 0 0 22px; max-width: 68ch; font-size: 15.5px; line-height: 1.62; color: var(--text2); white-space: pre-line; }
+.game-summary:empty { display: none; }
+.about-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 40px; margin: 0; }
+.about-grid > div { display: grid; grid-template-columns: 104px minmax(0, 1fr); gap: 12px; padding: 9px 0; border-top: 1px solid var(--line); }
+.about-grid > div.wide { grid-column: 1 / -1; }
+.about-grid dt { color: var(--muted); }
+.about-grid dd { margin: 0; color: var(--text); overflow-wrap: anywhere; }
+.about-grid dd.mono { font: 13px/1.55 Consolas, monospace; }
+
+.activity-summary { display: flex; flex-wrap: wrap; gap: 14px 44px; margin-bottom: 18px; }
+.activity-summary b { display: block; font-size: 24px; line-height: 1.2; font-weight: 700; font-stretch: 110%; }
+.activity-summary span { color: var(--muted); font-size: 13.5px; }
+.activity-day { margin: 18px 0 4px; font-size: 13.5px; font-weight: 600; color: var(--muted); }
+.activity-row { display: flex; align-items: center; gap: 14px; padding: 9px 0; border-top: 1px solid var(--line); }
+.activity-icon { display: grid; place-items: center; width: 32px; height: 32px; flex: none; border-radius: 50%; background: var(--accent-soft); color: var(--accent); }
+.activity-icon .i { width: 13px; height: 13px; }
+.activity-row strong { display: block; font-weight: 600; }
+.activity-row div span { font-size: 13px; color: var(--muted); }
+.empty-note { margin: 0; max-width: 62ch; color: var(--muted); }
+
+.ready-row { display: flex; align-items: center; gap: 12px; padding: 7px 0; }
+.ready-row > div { flex: 1; min-width: 0; }
+.ready-row strong { display: block; font-weight: 600; }
+.ready-row div span { display: block; font-size: 13px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ready-mark { display: grid; place-items: center; width: 24px; height: 24px; flex: none; border-radius: 50%; font-size: 13px; font-weight: 800; }
+.ready-mark.ok { background: var(--ok); color: oklch(.22 .05 152); }
+.ready-mark.bad { background: var(--bad); color: oklch(.2 .05 24); }
+.ready-mark.wait { background: var(--hover); }
+.runs-options { display: grid; gap: 4px; margin-bottom: 10px; }
+.runs-options button { display: flex; align-items: center; gap: 10px; height: 38px; padding: 0 12px; border: 0; border-radius: var(--r); background: var(--panel2); color: var(--text2); font-size: 14px; font-weight: 500; text-align: left; }
+.runs-options button:hover { background: var(--hover); color: var(--bright); }
+.runs-options button.selected { background: var(--accent-soft); color: var(--bright); font-weight: 600; box-shadow: inset 0 0 0 1px var(--accent); }
+.dot { width: 9px; height: 9px; flex: none; border-radius: 50%; }
+.dot.great { background: var(--ok); } .dot.problems { background: var(--warn); } .dot.broken { background: var(--bad); } .dot.unknown { background: var(--faint); }
+.game-panel textarea { display: block; width: 100%; resize: vertical; padding: 10px 12px; border: 1px solid var(--line2); border-radius: var(--r); background: var(--chrome); color: var(--text); font: 14px/1.5 var(--font); }
+.game-panel textarea::placeholder { color: var(--faint); }
+.collection-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.collection-chips button { height: 32px; padding: 0 13px; border: 1px solid var(--line2); border-radius: 16px; background: none; color: var(--text2); font-size: 13.5px; font-weight: 500; }
+.collection-chips button:hover { border-color: var(--muted); color: var(--bright); }
+.collection-chips button.in { border-color: transparent; background: var(--accent-soft); color: var(--bright); }
+
+@media (max-width: 1180px) {
+  .game-columns { grid-template-columns: 1fr; gap: 40px; }
+  .game-poster { width: 150px; } .gbox { --t: calc(150px * var(--depth)); }
+  .shots { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}

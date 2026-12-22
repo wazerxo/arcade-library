@@ -810,7 +810,7 @@ fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
         .title("Arcade Library")
         .inner_size(1480.0, 940.0)
         .min_inner_size(900.0, 650.0)
-        .background_color(tauri::window::Color(20, 20, 20, 255))
+        .background_color(tauri::window::Color(17, 17, 20, 255))
         .build()?;
     controller::watch(app.handle().clone());
     Ok(())

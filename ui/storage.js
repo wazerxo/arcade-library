@@ -8,7 +8,7 @@
   page.id = 'storage-page';
   page.className = 'storage-page hidden';
   page.innerHTML = `
-    <div class="sg-head"><h1>Storage</h1><button type="button" class="bar-button" id="sg-refresh">MEASURE AGAIN</button></div>
+    <div class="sg-head"><h1>Storage</h1><button type="button" class="bar-button" id="sg-refresh">Measure again</button></div>
     <div class="sg-drive">
       <div class="sg-drive-line"><svg class="sg-drive-icon" viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round" d="M1.7 3.6a1 1 0 0 1 1-1h3.1l1.6 1.8h5.9a1 1 0 0 1 1 1v6.2a1 1 0 0 1-1 1H2.7a1 1 0 0 1-1-1z"/></svg><b id="sg-root"></b><span class="sg-gap"></span><span id="sg-space"></span></div>
       <div class="sg-bar" id="sg-bar"></div>
@@ -27,17 +27,17 @@
         </div>
         <div class="sg-list" id="sg-list"></div>
         <div class="sg-foot"><span id="sg-picked">Tick games to remove them</span><span class="sg-gap"></span>
-          <button type="button" class="bar-button" id="sg-remove" disabled>REMOVE FROM LIBRARY</button>
-          <button type="button" class="primary danger" id="sg-delete" disabled>DELETE FILES</button></div>
+          <button type="button" class="bar-button" id="sg-remove" disabled>Remove from library</button>
+          <button type="button" class="primary danger" id="sg-delete" disabled>Delete files</button></div>
       </div>
     </div>`;
   document.getElementById('settings-page').before(page);
 
   const confirmDlg = document.createElement('dialog');
   confirmDlg.className = 'remove-dialog';
-  confirmDlg.innerHTML = `<div class="dialog-top"><div><span class="eyebrow" id="stc-eyebrow"></span><h2 id="stc-title"></h2></div><button type="button" class="icon-button" id="stc-close">✕</button></div>
+  confirmDlg.innerHTML = `<div class="dialog-top"><div><span class="eyebrow" id="stc-eyebrow"></span><h2 id="stc-title"></h2></div><button type="button" class="icon-button" id="stc-close"><svg class="i" aria-hidden="true"><use href="#i-close"/></svg></button></div>
     <p class="remove-text" id="stc-text"></p>
-    <div class="dialog-actions"><button type="button" class="quiet" id="stc-cancel">CANCEL</button><button type="button" class="primary danger" id="stc-go"></button></div>`;
+    <div class="dialog-actions"><button type="button" class="quiet" id="stc-cancel">Cancel</button><button type="button" class="primary danger" id="stc-go"></button></div>`;
   document.body.appendChild(confirmDlg);
   const el = id => document.getElementById(id);
 
@@ -101,9 +101,9 @@
       : top.map((c, i) => `<i style="width:${c.size / whole * 100}%;background:${COLORS[i]}" title="${esc(c.name)} · ${bytes(c.size)}"></i>`).join('')
         + (rest ? `<i style="width:${rest / whole * 100}%;background:#8a8f96" title="Other consoles · ${bytes(rest)}"></i>` : '')
         + (used ? `<i style="width:${used / whole * 100}%;background:#3a3d42" title="Other files · ${bytes(used)}"></i>` : '');
-    el('sg-legend').innerHTML = sizes === null ? '' : top.map((c, i) => `<span><i style="background:${COLORS[i]}"></i>${esc(c.name.toUpperCase())} <b>${bytes(c.size)}</b></span>`).join('')
-      + (rest ? `<span><i style="background:#8a8f96"></i>OTHER CONSOLES <b>${bytes(rest)}</b></span>` : '')
-      + (info.total ? `<span><i class="free"></i>FREE <b>${bytes(info.free)}</b></span>` : '');
+    el('sg-legend').innerHTML = sizes === null ? '' : top.map((c, i) => `<span><i style="background:${COLORS[i]}"></i>${esc(c.name)} <b>${bytes(c.size)}</b></span>`).join('')
+      + (rest ? `<span><i style="background:#8a8f96"></i>Other consoles <b>${bytes(rest)}</b></span>` : '')
+      + (info.total ? `<span><i class="free"></i>Free <b>${bytes(info.free)}</b></span>` : '');
     const everything = { name: ALL, label: 'All', count: games.length, size: total };
     el('sg-consoles').innerHTML = (list.length ? [everything, ...list] : []).map(c => `<button type="button" class="${c.name === current ? 'on' : ''}" data-sg-console="${esc(c.name)}">
       <span>${esc(c.label || c.name)}</span><small>${c.count.toLocaleString()} ${c.count === 1 ? 'game' : 'games'}</small><b>${sizes === null ? '…' : bytes(c.size)}</b></button>`).join('')
@@ -126,7 +126,7 @@
     const p = paletteFor(g), played = playSeconds(g);
     const cover = g.cover ? `<img src="${esc(g.cover)}" alt="" loading="lazy">` : `<span style="background:linear-gradient(135deg,${p[0]},${p[1]})">${esc(g.title.slice(0, 1))}</span>`;
     return `<label class="sg-row"><i class="sg-cover">${cover}</i>
-      <span class="sg-name"><b>${esc(g.title)}</b><small>LAST PLAYED ${esc(lastPlayedText(g.lastPlayed).toUpperCase())}${played ? ` · PLAYED ${esc(hrs(0, played).toUpperCase())}` : ''}</small></span>
+      <span class="sg-name"><b>${esc(sideKey(g))}</b><small>Last played ${esc(lastPlayedText(g.lastPlayed))}${played ? ` · Played ${esc(hrs(0, played))}` : ''}</small></span>
       <span class="sg-size">${sizes === null ? '…' : bytes(sizeOf(g))}</span>
       <input type="checkbox" data-sg-title="${esc(g.title)}" ${chosen.has(g.title) ? 'checked' : ''}></label>`;
   }
@@ -168,12 +168,12 @@
     if (!n) return;
     pendingFiles = files;
     const size = picked.reduce((a, g) => a + (sizeOf(g) || 0), 0);
-    el('stc-eyebrow').textContent = files ? 'DELETE FILES' : 'REMOVE FROM LIBRARY';
+    el('stc-eyebrow').textContent = files ? 'Delete files' : 'Remove from library';
     el('stc-title').textContent = n === 1 ? picked[0].title : `${n.toLocaleString()} games`;
     el('stc-text').textContent = files
       ? `Their files (${sizes === null ? 'size still being measured' : bytes(size)}) go to the ${TRASH_NAME}, and they leave your library with their playtime.`
       : 'They leave your library with their playtime. Their files stay, and scans skip them until you bring them back in Settings.';
-    el('stc-go').textContent = files ? 'DELETE FILES' : 'REMOVE';
+    el('stc-go').textContent = files ? 'Delete files' : 'Remove';
     confirmDlg.showModal();
     el('stc-cancel').focus();
   }

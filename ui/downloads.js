@@ -55,7 +55,7 @@
     const count = problemCount();
     const settingsButton = el('show-failed-settings');
     settingsButton.classList.toggle('hidden', !count);
-    settingsButton.textContent = `SHOW FAILED GAMES (${n(count)})`;
+    settingsButton.textContent = `Show failed games (${n(count)})`;
     if (!run) return;
     const going = run.state === 'running' || run.state === 'paused', paused = run.state === 'paused';
     const fraction = run.state === 'done' ? 1 : run.total ? run.done / run.total : 0;

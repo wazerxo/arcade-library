@@ -10,13 +10,13 @@
   dlg.className = 'pick-dialog';
   dlg.innerHTML = `
     <div class="pick-ask" id="pick-ask">
-      <div class="dialog-top"><div><span class="eyebrow">NEW GAMES</span><h2 id="pick-ask-title"></h2></div><button type="button" class="icon-button" data-pick="close">✕</button></div>
+      <div class="dialog-top"><div><span class="eyebrow">New games</span><h2 id="pick-ask-title"></h2></div><button type="button" class="icon-button" data-pick="close"><svg class="i" aria-hidden="true"><use href="#i-close"/></svg></button></div>
       <p class="pick-ask-text" id="pick-ask-text"></p>
       <div class="pick-ask-consoles" id="pick-ask-consoles"></div>
-      <div class="dialog-actions"><button type="button" class="quiet" data-pick="close">NOT NOW</button><button type="button" class="bar-button" data-pick="choose">CHOOSE GAMES</button><button type="button" class="primary" data-pick="all" id="pick-all"></button></div>
+      <div class="dialog-actions"><button type="button" class="quiet" data-pick="close">Not now</button><button type="button" class="bar-button" data-pick="choose">Choose games</button><button type="button" class="primary" data-pick="all" id="pick-all"></button></div>
     </div>
     <div class="pick-main hidden" id="pick-main">
-      <div class="dialog-top"><div><span class="eyebrow" id="pick-eyebrow">CHOOSE GAMES</span><h2 id="pick-title"></h2></div><button type="button" class="icon-button" data-pick="close">✕</button></div>
+      <div class="dialog-top"><div><span class="eyebrow" id="pick-eyebrow">Choose games</span><h2 id="pick-title"></h2></div><button type="button" class="icon-button" data-pick="close"><svg class="i" aria-hidden="true"><use href="#i-close"/></svg></button></div>
       <div class="pick-body">
         <nav class="pick-consoles" id="pick-consoles"></nav>
         <div class="pick-list-wrap">
@@ -24,7 +24,7 @@
           <div class="pick-list" id="pick-list"></div>
         </div>
       </div>
-      <div class="pick-foot"><span id="pick-count"></span><span class="pick-gap"></span><button type="button" class="quiet" data-pick="close">CANCEL</button><button type="button" class="bar-button" data-pick="all" id="pick-all-main"></button><button type="button" class="primary" data-pick="add" id="pick-add"></button></div>
+      <div class="pick-foot"><span id="pick-count"></span><span class="pick-gap"></span><button type="button" class="quiet" data-pick="close">Cancel</button><button type="button" class="bar-button" data-pick="all" id="pick-all-main"></button><button type="button" class="primary" data-pick="add" id="pick-add"></button></div>
     </div>`;
   document.body.appendChild(dlg);
   const el = id => document.getElementById(id);
@@ -47,7 +47,7 @@
       el('pick-ask-title').textContent = `${num(list.length)} new games found`;
       el('pick-ask-text').textContent = 'That is a lot at once. Add them all to your library, or choose the ones you want? Games you leave out are remembered, so the next scan won’t ask about them again.';
       el('pick-ask-consoles').innerHTML = consolesOf().map(p => `<span><b>${num(of(p).length)}</b> ${esc(p)}</span>`).join('');
-      el('pick-all').textContent = `ADD ALL ${num(list.length)}`;
+      el('pick-all').textContent = `Add all ${num(list.length)}`;
       show('ask');
     } else show('main');
     if (!dlg.open) dlg.showModal();
@@ -56,7 +56,7 @@
     el('pick-ask').classList.toggle('hidden', part !== 'ask');
     el('pick-main').classList.toggle('hidden', part !== 'main');
     if (part === 'main') {
-      el('pick-eyebrow').textContent = from === 'scan' ? 'NEW GAMES' : 'ADD GAMES';
+      el('pick-eyebrow').textContent = from === 'scan' ? 'New games' : 'Add games';
       el('pick-title').textContent = from === 'scan' ? 'Choose the games to add' : `${num(list.length)} games in your folders aren’t in your library`;
       draw();
       el('pick-search').focus();
@@ -87,9 +87,9 @@
     el('pick-toggle-shown').textContent = allOn ? `UNTICK ALL ${num(rows.length)}` : `TICK ALL ${num(rows.length)}`;
     el('pick-toggle-shown').disabled = !rows.length;
     el('pick-count').textContent = chosen.size ? `${num(chosen.size)} ${chosen.size === 1 ? 'game' : 'games'} ticked` : 'Tick the games to add';
-    el('pick-add').textContent = chosen.size ? `ADD ${num(chosen.size)} ${chosen.size === 1 ? 'GAME' : 'GAMES'}` : 'ADD';
+    el('pick-add').textContent = chosen.size ? `Add ${num(chosen.size)} ${chosen.size === 1 ? 'game' : 'games'}` : 'Add';
     el('pick-add').disabled = !chosen.size || busy;
-    el('pick-all-main').textContent = `ADD ALL ${num(list.length)}`;
+    el('pick-all-main').textContent = `Add all ${num(list.length)}`;
     el('pick-all-main').disabled = busy;
   }
 
@@ -160,7 +160,7 @@
     more.type = 'button';
     more.className = 'bar-button';
     more.id = 'choose-games';
-    more.textContent = 'CHOOSE GAMES TO ADD';
+    more.textContent = 'Choose games to add';
     scanButton.before(more);
     more.onclick = async () => {
       const note = document.getElementById('scan-status');

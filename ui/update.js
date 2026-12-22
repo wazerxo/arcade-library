@@ -11,13 +11,13 @@
   banner.innerHTML = `<i class="update-dot"></i><div class="update-text"><b id="update-title"></b><span id="update-sub"></span></div>
     <div class="update-bar hidden" id="update-bar"><i id="update-fill"></i></div>
     <button type="button" class="link-button" id="update-notes">What's new</button>
-    <button type="button" class="primary" id="update-now">UPDATE NOW</button>
+    <button type="button" class="primary" id="update-now">Update now</button>
     <button type="button" class="update-later" id="update-later" title="Remind me next time">Later</button>`;
   document.querySelector('main').prepend(banner);
 
   const card = document.createElement('div');
   card.className = 'settings-card';
-  card.innerHTML = `<div class="settings-card-head"><div><h2>Updates</h2><p id="update-version">Arcade version …</p></div><button type="button" class="bar-button" id="update-check">CHECK FOR UPDATES</button></div><p class="settings-note" id="update-status">Arcade checks for a new version each time it opens.</p>`;
+  card.innerHTML = `<div class="settings-card-head"><div><h2>Updates</h2><p id="update-version">Arcade version …</p></div><button type="button" class="bar-button" id="update-check">Check for updates</button></div><p class="settings-note" id="update-status">Arcade checks for a new version each time it opens.</p>`;
   document.getElementById('settings-page').appendChild(card);
   const $u = id => document.getElementById(id);
 
@@ -28,7 +28,7 @@
   // once when the new version first opens. Notes are plain text: "## " starts a heading, "- " a bullet.
   const notesDialog = document.createElement('dialog');
   notesDialog.className = 'notes-dialog';
-  notesDialog.innerHTML = `<div class="dialog-top"><div><span class="eyebrow" id="notes-eyebrow">WHAT'S NEW</span><h2 id="notes-title"></h2></div><button type="button" class="icon-button" id="notes-close">✕</button></div>
+  notesDialog.innerHTML = `<div class="dialog-top"><div><span class="eyebrow" id="notes-eyebrow">What's new</span><h2 id="notes-title"></h2></div><button type="button" class="icon-button" id="notes-close"><svg class="i" aria-hidden="true"><use href="#i-close"/></svg></button></div>
     <div class="notes-body" id="notes-body"></div>
     <div class="dialog-actions" id="notes-actions"></div>`;
   document.body.appendChild(notesDialog);
@@ -48,11 +48,11 @@
     return out.join('') || '<p>No notes for this version.</p>';
   }
   function showNotes(version, notes, installed) {
-    $u('notes-eyebrow').textContent = installed ? 'UPDATED' : found && !installing ? `UPDATE AVAILABLE · YOU HAVE ${found.current}` : "WHAT'S NEW";
+    $u('notes-eyebrow').textContent = installed ? 'Updated' : found && !installing ? `Update available · you have ${found.current}` : "WHAT'S NEW";
     $u('notes-title').textContent = installed ? `Arcade is now on ${version}` : `What's new in Arcade ${version}`;
     $u('notes-body').innerHTML = notesHTML(notes);
     $u('notes-actions').innerHTML = !installed && found && !installing
-      ? '<button type="button" class="quiet" id="notes-skip">SKIP THIS VERSION</button><span class="notes-gap"></span><button type="button" class="quiet" id="notes-later">REMIND ME LATER</button><button type="button" class="primary" id="notes-update">UPDATE NOW</button>'
+      ? '<button type="button" class="quiet" id="notes-skip">Skip this version</button><span class="notes-gap"></span><button type="button" class="quiet" id="notes-later">Remind me later</button><button type="button" class="primary" id="notes-update">Update now</button>'
       : '<button type="button" class="primary" id="notes-ok">OK</button>';
     for (const id of ['notes-later', 'notes-ok']) { const b = $u(id); if (b) b.onclick = () => notesDialog.close(); }
     const skip = $u('notes-skip');

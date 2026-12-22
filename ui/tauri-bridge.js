@@ -64,8 +64,8 @@ document.querySelectorAll('[data-trash]').forEach((e) => { e.textContent = windo
     addEventListener('keydown', e => { if (e.key === 'F11') { e.preventDefault(); invoke('toggle_fullscreen').catch(console.error); } });
     document.addEventListener('contextmenu', e => { if (!e.target.closest?.('input, textarea')) e.preventDefault(); });
   }
-  // consoles.js and stats.js (used by app.js), app.js, then inspect.js, which builds on it.
-  for (const src of ['consoles.js', 'stats.js', 'app.js', 'downloads.js', 'picker.js', 'storage.js', 'inspect.js', 'bigpicture.js', 'boot.js', 'selects.js', 'update.js']) {
+  // ambient.js, consoles.js, stats.js, walls.js, consoles-art.js and home.js (used by app.js), app.js, then inspect.js, which builds on it.
+  for (const src of ['ambient.js', 'consoles.js', 'stats.js', 'walls.js', 'consoles-art.js', 'home.js', 'app.js', 'downloads.js', 'picker.js', 'storage.js', 'inspect.js', 'bigpicture.js', 'boot.js', 'selects.js', 'lucky.js', 'update.js']) {
     const script = document.createElement('script');
     script.src = src;
     script.async = false;
