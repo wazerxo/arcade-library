@@ -162,7 +162,12 @@ async fn cached_text(st: &AppState, file_name: &str, url: &str, max_age_ms: i64)
     match fetched {
         Ok(text) => {
             let _ = std::fs::create_dir_all(&st.cache_dir);
-            let _ = std::fs::write(&file, &text);
+            // Swapped in whole, so a lookup at the same moment never reads half a list
+            static N: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+            let tmp = file.with_extension(format!("{}.tmp", N.fetch_add(1, std::sync::atomic::Ordering::Relaxed)));
+            if std::fs::write(&tmp, &text).and_then(|_| std::fs::rename(&tmp, &file)).is_err() {
+                let _ = std::fs::remove_file(&tmp);
+            }
             Ok(text)
         }
         Err(e) => {
@@ -490,7 +495,7 @@ pub async fn lookup(st: &AppState, platform: &str, game_id: Option<&str>, name: 
     Ok(match platform {
         "Switch 2" if sgdb_id.is_some() || !name.is_empty() => Some(for_lichii(st, sgdb_id, name).await?),
         "3DS" if game_id.is_some() || !name.is_empty() => Some(for_azahar(st, game_id, name).await?),
-        "GameCube" | "Wii" if game_id.is_some() => Some(for_dolphin(st, game_id.unwrap()).await?),
+        "GameCube" | "Wii" | "GameCube / Wii" if game_id.is_some() => Some(for_dolphin(st, game_id.unwrap()).await?),
         "Wii U" if !name.is_empty() => Some(for_cemu(st, name).await?),
         "PS3" if game_id.is_some() || !name.is_empty() => Some(for_rpcs3(st, game_id, name).await?),
         "PS2" if game_id.is_some() || !name.is_empty() => Some(for_pcsx2(st, game_id, name).await?),

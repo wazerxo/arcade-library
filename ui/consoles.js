@@ -12,6 +12,7 @@ function consoleFilter(host,storageKey,{override=()=>null,onChange}){
 
   const available=()=>{const have=new Set(games.flatMap(gameConsoles));return platforms.filter(p=>have.has(p))};
   const shows=p=>{const one=override();return one?p===one:!hidden.has(p)};
+  const ticked=p=>!hidden.has(p); // the menu's own ticks: one console shown for now leaves them as they are
 
   function refresh(){
     const list=available(),on=list.filter(shows);
@@ -21,13 +22,13 @@ function consoleFilter(host,storageKey,{override=()=>null,onChange}){
     // Drawn like Arcade's other dropdowns: ticked consoles bright with a check, the others dimmed.
     const row=(value,name,checked)=>`<button type="button" role="menuitemcheckbox" aria-checked="${checked}" data-tick="${esc(value)}" class="${checked?'on':''}"><span>${esc(name)}</span>${checked?'<i>✓</i>':''}</button>`;
     const keep=menu.contains(document.activeElement)?document.activeElement.dataset.tick:null,top=menu.scrollTop;
-    menu.innerHTML=row('','All consoles',on.length===list.length)+'<hr class="cf-sep">'+list.map(p=>row(p,p,shows(p))).join('');
+    menu.innerHTML=row('','All consoles',list.every(ticked))+'<hr class="cf-sep">'+list.map(p=>row(p,p,ticked(p))).join('');
     menu.scrollTop=top;
     if(keep!==null)[...menu.querySelectorAll('[data-tick]')].find(b=>b.dataset.tick===keep)?.focus({preventScroll:true});
   }
   // Ticks the given consoles and unticks the other ones in the list.
-  function choose(ticked){
-    for(const p of available())ticked.includes(p)?hidden.delete(p):hidden.add(p);
+  function choose(picked){
+    for(const p of available())picked.includes(p)?hidden.delete(p):hidden.add(p);
     try{localStorage.setItem(storageKey,JSON.stringify([...hidden]))}catch{}
     onChange();refresh();
   }
@@ -43,7 +44,7 @@ function consoleFilter(host,storageKey,{override=()=>null,onChange}){
   button.addEventListener('click',()=>menu.classList.contains('hidden')?open():close());
   menu.addEventListener('click',e=>{
     const b=e.target.closest('button');if(!b)return;
-    const list=available(),on=list.filter(shows);
+    const list=available(),on=list.filter(ticked);
     if(!b.dataset.tick)choose(on.length===list.length?[]:list);
     else choose(on.includes(b.dataset.tick)?on.filter(p=>p!==b.dataset.tick):[...on,b.dataset.tick]);
   });

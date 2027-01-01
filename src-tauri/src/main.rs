@@ -206,8 +206,8 @@ async fn scan(st: St<'_>) -> Res<Value> {
     blocking(&st, |st| {
         let mut db = st.db();
         let root = db.rom_root();
-        // Steam and Epic games are found without a game folder
-        if root.is_empty() && stores::find().is_empty() {
+        // Steam and Epic games, recomps and consoles with their own folder are found without a game folder
+        if root.is_empty() && !library::finds_without_root(&db, &st.app_data) {
             return Err("Choose your game folder first.".to_string());
         }
         if !root.is_empty() && !std::path::Path::new(&root).is_dir() {
@@ -254,10 +254,10 @@ async fn scan_choices(st: St<'_>) -> Res<Value> {
     blocking(&st, |st| choices(library::not_in_library(&st.db(), &st.app_data))).await
 }
 
-/// Which of these files or folders exist (Settings marks emulators that aren't found).
+/// Which of these files exist (Settings marks emulators that aren't found).
 #[tauri::command]
 async fn paths_exist(paths: Vec<String>) -> Res<Vec<bool>> {
-    Ok(paths.iter().map(|p| !p.trim().is_empty() && std::path::Path::new(p.trim()).exists()).collect())
+    Ok(paths.iter().map(|p| std::path::Path::new(p.trim()).is_file()).collect())
 }
 
 #[tauri::command]
@@ -374,7 +374,11 @@ async fn save_library(st: St<'_>, data: Value) -> Res<()> {
 
 #[tauri::command]
 async fn game_details(st: St<'_>, title: String) -> Res<Value> {
-    blocking(&st, move |st| library::details(&st.db(), &title)).await
+    blocking(&st, move |st| {
+        let found = library::details_of(&st.db(), &title);
+        found.map_or(Value::Null, |(game, emulators)| library::details(&game, &emulators))
+    })
+    .await
 }
 
 /// What initial_data leaves out of a game: its description and all its screenshots.
@@ -479,7 +483,9 @@ async fn toggle_fullscreen(window: tauri::WebviewWindow) -> Res<bool> {
 
 #[tauri::command]
 async fn launch(app: AppHandle, st: St<'_>, title: String, emulator: Option<String>) -> Res<Value> {
-    library::launch(&app, &st, &title, emulator.as_deref())
+    // Off the async thread: it waits for the library and reads the game's drive
+    let st = st.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || library::launch(&app, &st, &title, emulator.as_deref())).await.map_err(|e| e.to_string())?
 }
 
 #[tauri::command]
@@ -735,12 +741,16 @@ async fn update_check(app: AppHandle, st: St<'_>) -> Res<Value> {
 /// Downloads the update found by update_check, checks its signature, installs it and restarts Arcade.
 #[tauri::command]
 async fn update_install(app: AppHandle, st: St<'_>) -> Res<()> {
-    if !st.running.lock().unwrap_or_else(|e| e.into_inner()).is_empty() {
-        return Err("Close your game first: updating restarts Arcade, and the session's playtime would be lost.".into());
-    }
     let update = st.update.lock().await.clone().ok_or("Check for updates first.")?;
     if st.updating.swap(true, Ordering::SeqCst) {
         return Err("The update is already downloading.".into());
+    }
+    // From here no game starts (library::launch looks at `updating`). One starting right now holds the library
+    // until it counts as running.
+    drop(st.db());
+    if !st.running.lock().unwrap_or_else(|e| e.into_inner()).is_empty() {
+        st.updating.store(false, Ordering::SeqCst);
+        return Err("Close your game first: updating restarts Arcade, and the session's playtime would be lost.".into());
     }
     let (mut done, emitter) = (0u64, app.clone());
     let installed = update

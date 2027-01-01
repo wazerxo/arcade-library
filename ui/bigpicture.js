@@ -25,7 +25,7 @@
   // ---------- Shelves ----------
   // Consoles the player unticked in the Shelves panel (saved per PC)
   let hiddenShelves = new Set();
-  try { hiddenShelves = new Set(JSON.parse(localStorage.getItem('arcade.bpHidden')) || []); } catch {}
+  try { hiddenShelves = new Set((JSON.parse(localStorage.getItem('arcade.bpHidden')) || []).filter(p => typeof p === 'string')); } catch {}
   const RECENT = 'Recently played';
   const recentGames = () => recent.map(t => byTitle().get(t)).filter(Boolean);
   // What the Recently played shelf shows: its games on consoles whose shelves aren't hidden
@@ -85,14 +85,15 @@
     const big = await bitmapOf(src), W = big.width, H = big.height, out = document.createElement('canvas'), c = out.getContext('2d');
     try {
       const small = (sx, sy, sw, sh, tw, th) => createImageBitmap(big, Math.round(sx), Math.round(sy), Math.max(1, Math.round(sw)), Math.max(1, Math.round(sh)), { resizeWidth: tw, resizeHeight: th, resizeQuality: 'medium' });
+      const put = picture => { c.drawImage(picture, 0, 0); picture.close(); };
       if (kind === 'cover') { // a square from the middle of the cover
         const s = Math.min(W, H);
         out.width = out.height = w;
-        c.drawImage(await small((W - s) / 2, (H - s) / 2, s, s, w, w), 0, 0);
+        put(await small((W - s) / 2, (H - s) / 2, s, s, w, w));
       } else if (kind === 'full') {
         const total = m.w * 2 + m.d;
         out.width = w; out.height = h;
-        c.drawImage(await small(W * m.w / total, 0, W * m.d / total, H, w, h), 0, 0);
+        put(await small(W * m.w / total, 0, W * m.d / total, H, w, h));
       } else if (kind === 'front' || kind === 'sleeve') { // the cover, or the front part of a full printed sleeve
         const total = m.w * 2 + m.d, left = kind === 'sleeve' ? W * (m.w + m.d) / total : 0, room = W - left;
         const s = kind === 'sleeve' ? 0 : Math.min(room / w, H / h), sw = s ? w * s : room, sh = s ? h * s : H;
@@ -102,11 +103,11 @@
       } else if (W > H) { // a spine scanned lying down is stood up
         out.width = w; out.height = h;
         c.translate(w, 0); c.rotate(Math.PI / 2);
-        c.drawImage(await small(0, 0, W, H, h, w), 0, 0);
+        put(await small(0, 0, W, H, h, w));
       } else {
         const s = Math.min(W / w, H / h), sw = w * s, sh = h * s;
         out.width = w; out.height = h;
-        c.drawImage(await small((W - sw) / 2, (H - sh) / 2, sw, sh, w, h), 0, 0);
+        put(await small((W - sw) / 2, (H - sh) / 2, sw, sh, w, h));
       }
     } finally { big.close(); }
     return out;
@@ -273,7 +274,7 @@
     // Its picture: a photo, or the box of its best known game where there is none
     const list = recentRow ? r.games.slice(0, 18) : (shownGames[p] || []), cover = list.find(g => g.cover)?.cover, photo = !recentRow && consolePhoto(p, true);
     const facts = [recentRow ? '' : consoleFacts(p), `${r.games.length.toLocaleString()} ${r.games.length === 1 ? 'game' : 'games'}`].filter(Boolean);
-    el('bp-show').innerHTML = `<div class="bp-photo ${ri < from ? 'up' : 'down'}">${photo ? `<img src="${photo}" alt="">` : cover ? `<img class="cover" src="${esc(cover)}" alt="">` : ''}</div><p>${facts.map(f => `<span>${f}</span>`).join('')}</p>`;
+    el('bp-show').innerHTML = `<div class="bp-photo ${ri < from ? 'up' : 'down'}">${photo ? `<img src="${photo}" alt="">` : cover ? `<img class="cover" src="${esc(cover)}" alt="">` : '<svg class="bp-nopic" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-pad"/></svg>'}</div><p>${facts.map(f => `<span>${f}</span>`).join('')}</p>`;
     for (const d of [1, -1, 2]) { const n = rows[ri + d]; if (n && consolePhoto(n.label, true)) new Image().src = consolePhoto(n.label, true); }
     // The wall follows when the list stops: the small one from the shelf at once if it is made, then a sharp one
     clearTimeout(wallTimer);
@@ -516,7 +517,7 @@
     el('bp-info').classList.toggle('calm', !browsing);
     if (infoFor === g && !browsing && el('bp-info').firstChild) { afterMove(g); return; }
     infoFor = g;
-    el('bp-info').innerHTML = `<div class="bp-where"><span class="bp-chip">${esc(g.platform)}</span>${esc(r.label)} · ${(sel[ri] + 1).toLocaleString()} / ${r.games.length.toLocaleString()}${favorites.has(g.title) ? ' · <b class="bp-fav">★ Favorite</b>' : ''}</div>
+    el('bp-info').innerHTML = `<div class="bp-where"><span class="bp-chip">${esc(g.platform)}</span>${r.label === g.platform ? '' : `${esc(r.label)} · `}${(sel[ri] + 1).toLocaleString()} / ${r.games.length.toLocaleString()}${favorites.has(g.title) ? ' · <b class="bp-fav">★ Favorite</b>' : ''}</div>
       <h1>${esc(name(g))}</h1>
       <div class="bp-meta"><span>${esc(hrs(0, playSeconds(g)))} played</span><span>Last played: ${esc(lastPlayedText(g.lastPlayed))}</span>${g.info?.year ? `<span>${esc(g.info.year)}</span>` : ''}</div>`;
     if (tabsFor !== ri) {
@@ -554,6 +555,7 @@
         const c = next.getContext('2d'), k = Math.max(64 / small.width, 36 / small.height) * 1.12, w = small.width * k, h = small.height * k;
         c.filter = 'blur(2.5px) saturate(1.7) brightness(.55)';
         c.drawImage(small, (64 - w) / 2, (36 - h) / 2, w, h);
+        small.close();
         next._src = src;
         el('bp-bgs').append(next);
         next.offsetWidth; // starts the fade
@@ -638,7 +640,7 @@
   // Back: from a shelf to the consoles, and from there out of Big Picture
   function back() { !home && bpLook === 'consoles' && rows.length ? backHome() : close(); }
 
-  let fullBefore;
+  let fullBefore, behind = [];
   function open() {
     if (on) return;
     on = true;
@@ -652,6 +654,9 @@
     looks();
     const clock = () => { el('bp-clock').textContent = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }); };
     clock(); clockTimer = setInterval(clock, 10000);
+    // Tab stays in Big Picture: the page behind it can't take the focus
+    behind = [...document.body.children].filter(x => x !== root && x.id !== 'boot' && x.tagName !== 'DIALOG' && !x.inert);
+    for (const x of behind) x.inert = true;
     root.focus?.();
     // Big Picture fills the screen; closing it puts the window back how it was.
     fullBefore = window.arcade?.setFullscreen?.(true).catch(console.error);
@@ -663,7 +668,9 @@
     clearInterval(clockTimer);
     root.classList.add('hidden');
     document.body.classList.remove('bp-on');
-    clearTimeout(browseTimer); clearTimeout(lookTimer); clearTimeout(wallTimer);
+    clearTimeout(browseTimer); clearTimeout(lookTimer); clearTimeout(wallTimer); clearTimeout(clickTimer);
+    for (const x of behind) x.inert = false;
+    behind = [];
     el('bp-walls').replaceChildren(); wallNow = null; browsing = false;
     cancelAnimationFrame(frame); frame = 0;
     for (const r of rows) { r.el = null; r.slots = new Map(); r.boxes = new Map(); }
@@ -710,6 +717,7 @@
     saveShelves();
   }
   function toggleShelf(p) {
+    if (!p) return; // no shelves to choose from
     hiddenShelves.has(p) ? hiddenShelves.delete(p) : hiddenShelves.add(p);
     try { localStorage.setItem('arcade.bpHidden', JSON.stringify([...hiddenShelves])); } catch {}
     panelChanged = true;
@@ -778,7 +786,7 @@
     if (pad.active === active && pad.playstation === playstation) return;
     Object.assign(pad, { active, playstation });
     document.body.classList.toggle('pad-mode', active);
-    if (on) hints();
+    if (on) { hints(); if (panelOn) drawPanel(); }
     dispatchEvent(new Event('arcade:padmode'));
   }
   addEventListener('mousemove', e => { if (pad.active && (e.movementX || e.movementY)) padMode(false); });
@@ -789,8 +797,10 @@
   addEventListener('keydown', e => {
     if (blocked()) return;
     const k = e.key;
+    // A button reached with Tab takes Enter and Space itself
+    if ((k === 'Enter' || k === ' ') && !panelOn && document.activeElement?.matches('#bigpicture button:focus-visible')) return;
     if (panelOn) {
-      const what = { ArrowUp: 'up', ArrowDown: 'down', ArrowLeft: 'left', ArrowRight: 'right', Enter: 'toggle', ' ': 'toggle', a: 'all', A: 'all', Escape: 'close', Backspace: 'close', s: 'close', S: 'close' }[k];
+      const what = { Tab: e.shiftKey ? 'left' : 'right', ArrowUp: 'up', ArrowDown: 'down', ArrowLeft: 'left', ArrowRight: 'right', Enter: 'toggle', ' ': 'toggle', a: 'all', A: 'all', Escape: 'close', Backspace: 'close', s: 'close', S: 'close' }[k];
       if (what) { e.preventDefault(); e.stopImmediatePropagation(); panelKey(what); }
       return;
     }
@@ -832,7 +842,7 @@
     else if (b || e.target.closest('.bp-photo, .bp-show p')) enterShelf();
   });
   let resizeTimer = 0;
-  addEventListener('resize', () => { if (on) { clearTimeout(resizeTimer); resizeTimer = setTimeout(build, 150); } });
+  addEventListener('resize', () => { if (on) { clearTimeout(resizeTimer); resizeTimer = setTimeout(() => { if (on) build(); }, 150); } });
 
   // Controller. Start (or the home button) opens Big Picture from anywhere in Arcade. While the Inspect view is
   // open the buttons are passed on to it as keys: A opens the case, B goes back, X takes the disc out,
@@ -906,7 +916,7 @@
     if (!on) return;
     const g = games.find(x => x.title === title);
     if (g && !home) repaint(g);
-    if (played) { clearTimeout(rebuildTimer); rebuildTimer = setTimeout(() => { if (on && !panelOn) build(); }, 300); }
+    if (played) { clearTimeout(rebuildTimer); rebuildTimer = setTimeout(() => { if (!on) return; if (panelOn) { panelChanged = true; drawPanel(); } else build(); }, 300); }
     else if (!home) { infoFor = null; info(); }
   }
   looks();

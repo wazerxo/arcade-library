@@ -341,6 +341,19 @@ async fn keep(st: &AppState, url: &str, file: &Path, refresh: bool) -> Option<St
     }
 }
 
+/// The first of these addresses that has the picture. Looking again tries them all before settling for the saved one.
+async fn keep_first(st: &AppState, urls: Vec<String>, file: &Path, refresh: bool) -> Option<String> {
+    if file.exists() && !refresh {
+        return Some(media::url_for(&st.media_dir, file));
+    }
+    for url in urls {
+        if let Ok(u) = media::download(st, &url, file, "Image").await {
+            return Some(u);
+        }
+    }
+    file.exists().then(|| media::url_for(&st.media_dir, file))
+}
+
 fn tdb_regions(id: &str) -> Vec<&'static str> {
     let own: &[&str] = match id.as_bytes().get(3) {
         Some(b'E' | b'N') => &["US"],
@@ -369,19 +382,12 @@ async fn from_gametdb(st: &AppState, system: &str, id: &str, refresh: bool) -> O
     let ext = if system == "ds" { "jpg" } else { "png" };
     let dir = st.media_dir.join("case").join(format!("tdb-{id}"));
     let mut found = Map::new();
-    'full: for r in tdb_regions(id) {
-        for kind in ["coverfullHQ", "coverfull"] {
-            if let Some(u) = keep(st, &format!("https://art.gametdb.com/{system}/{kind}/{r}/{id}.{ext}"), &dir.join(format!("full.{ext}")), refresh).await {
-                found.set("full", u);
-                break 'full;
-            }
-        }
-    }
-    found.get("full")?;
-    for r in tdb_regions(id).into_iter().filter(|_| system == "wii") {
-        if let Some(u) = keep(st, &format!("https://art.gametdb.com/wii/disc/{r}/{id}.png"), &dir.join("disc.png"), refresh).await {
+    let covers = tdb_regions(id).into_iter().flat_map(|r| ["coverfullHQ", "coverfull"].map(|kind| format!("https://art.gametdb.com/{system}/{kind}/{r}/{id}.{ext}"))).collect();
+    found.set("full", keep_first(st, covers, &dir.join(format!("full.{ext}")), refresh).await?);
+    if system == "wii" {
+        let discs = tdb_regions(id).into_iter().map(|r| format!("https://art.gametdb.com/wii/disc/{r}/{id}.png")).collect();
+        if let Some(u) = keep_first(st, discs, &dir.join("disc.png"), refresh).await {
             found.set("disc", u);
-            break;
         }
     }
     found.set("source", "GameTDB");

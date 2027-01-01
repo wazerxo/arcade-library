@@ -36,7 +36,7 @@
   const consolesOf = () => [...new Set(list.map(g => g.platform))].sort((a, b) => order(a) - order(b) || a.localeCompare(b));
   const of = p => list.filter(g => g.platform === p);
 
-  // from: 'scan' (new games a scan held back: ask first, skip the ones left out) or 'settings' (pick by hand)
+  // from: 'scan' (new games a scan held back: ask first, skip the ones left out) 'settings' (pick by hand from the folders) or 'store' (from Steam and Epic Games)
   window.pickGames = (found, kind = 'scan') => {
     list = found.slice().sort((a, b) => a.title.localeCompare(b.title));
     from = kind;
@@ -57,7 +57,7 @@
     el('pick-main').classList.toggle('hidden', part !== 'main');
     if (part === 'main') {
       el('pick-eyebrow').textContent = from === 'scan' ? 'New games' : 'Add games';
-      el('pick-title').textContent = from === 'scan' ? 'Choose the games to add' : `${num(list.length)} games in your folders aren’t in your library`;
+      el('pick-title').textContent = from === 'scan' ? 'Choose the games to add' : `${num(list.length)} ${from === 'store' ? 'installed ' : ''}${list.length === 1 ? 'game' : 'games'}${from === 'store' ? '' : ' in your folders'} ${list.length === 1 ? 'isn’t' : 'aren’t'} in your library`;
       draw();
       el('pick-search').focus();
     }

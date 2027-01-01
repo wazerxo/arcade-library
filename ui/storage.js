@@ -64,18 +64,18 @@
   }
 
   let measuring = 0;
-  async function measure() {
+  // quiet: the sizes known so far stay up meanwhile
+  async function measure(quiet = false) {
     if (!window.arcade?.storage) { sizes = {}; info = {}; draw(); return; }
     const run = ++measuring; // only the newest measurement is kept
-    sizes = null;
-    draw();
+    if (!quiet || sizes === null) { sizes = null; draw(); }
     try {
       const r = await window.arcade.storage();
       if (run !== measuring) return;
       sizes = r.sizes || {};
       info = r;
     } catch (error) {
-      if (run !== measuring) return;
+      if (run !== measuring || (quiet && sizes !== null)) return;
       sizes = {};
       info = { error: String(error) };
     }
@@ -198,7 +198,8 @@
     recent = recent.filter(t => !gone.has(t));
     for (const c of collections) c.games = c.games.filter(t => !gone.has(t));
     chosen.clear();
-    if (pendingFiles && window.arcade?.storage) window.arcade.storage().then(r => { info = r; draw(); }).catch(() => {});
+    window.infoGone?.();
+    if (pendingFiles && window.arcade?.storage) measure(true); // the drive's free space changed
     updateRemovedNote?.();
     save();
     render();
@@ -212,7 +213,7 @@
   el('sg-sort').addEventListener('change', () => { try { localStorage.setItem('arcade.storageSort', el('sg-sort').value); } catch {} drawGames(); });
   let typing = 0;
   el('sg-search').addEventListener('input', () => { clearTimeout(typing); typing = setTimeout(drawGames, 120); });
-  el('sg-refresh').onclick = measure;
+  el('sg-refresh').onclick = () => measure();
   el('sg-remove').onclick = () => ask(false);
   el('sg-delete').onclick = () => ask(true);
   el('stc-go').onclick = go;

@@ -394,7 +394,7 @@ fn program_of(command: &str) -> Option<PathBuf> {
     let command = command.trim();
     let program = match command.strip_prefix('"') {
         Some(rest) => rest.split('"').next()?,
-        None => command.find(".exe").map(|at| &command[..at + 4]).unwrap_or(command),
+        None => command.to_ascii_lowercase().find(".exe").map(|at| &command[..at + 4]).unwrap_or(command),
     };
     Some(PathBuf::from(program)).filter(|p| !p.as_os_str().is_empty())
 }

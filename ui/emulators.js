@@ -36,11 +36,14 @@ function knowConsoles() {
   const ownConsole = p => (appSettings.consoles || []).find(c => c.name === p);
   const builtIn = p => SYSTEMS[p] && !MORE_CONSOLES[p];
   const tile = p => `<span class="emu-tile" style="--c:${consoleColour(p)}">${consoleLogo(p)}</span>`;
+  // Beside its name: a console with no logo shows a picture of a controller instead of the name again
+  const pickTile = p => CONSOLE_LOGOS[consolePicture(p)] ? tile(p) : `<span class="emu-tile" style="--c:${consoleColour(p)}"><svg class="i" aria-hidden="true"><use href="#i-pad"/></svg></span>`;
   let note = '';
 
+  let saving = false;
   async function save() {
     if (window.arcade) appSettings = await window.arcade.saveSettings(appSettings);
-    for (const k in gameDetails) delete gameDetails[k]; // the emulator a game page shows may have changed
+    forgetDetails(); // the emulator a game page shows may have changed
     knowConsoles();
   }
 
@@ -74,7 +77,7 @@ function knowConsoles() {
   $e('emulator-without').addEventListener('click', e => { const b = e.target.closest('[data-emu-for]'); if (b) edit(null, b.dataset.emuFor); });
   $e('emulator-note').addEventListener('click', e => { if (e.target.closest('[data-scan]')) { note = ''; $e('scan-games').click(); renderEmulators(); } });
   $e('add-emulator').onclick = () => edit(null);
-  $e('recomp-launcher').addEventListener('change', async e => { (appSettings.emulators ||= {})['Recomp Launcher'] = e.target.value.trim(); await save(); });
+  $e('recomp-launcher').addEventListener('change', async e => { (appSettings.emulators ||= {})['Recomp Launcher'] = e.target.value.trim(); try { await save(); } catch (error) { $e('emulator-note').textContent = error.message || String(error); } });
   $e('browse-recomp').onclick = async () => {
     const file = await window.arcade?.browseExecutable();
     if (file) { $e('recomp-launcher').value = file; $e('recomp-launcher').dispatchEvent(new Event('change')); }
@@ -82,19 +85,18 @@ function knowConsoles() {
 
   // ---------- Adding one, or changing it ----------
   const dialog = $e('emulator-dialog');
-  let editing = null, chosen = new Set(), keepBoth = false, folders = {}, types = {};
+  let editing = null, chosen = new Set(), keepBoth = false, folders = {}, types = {}, cores = {};
 
   function edit(l, console) {
     editing = l || null;
     chosen = new Set(l ? l.consoles : console ? [console] : []);
-    keepBoth = false; folders = {}; types = {};
+    keepBoth = false; folders = {}; types = {}; cores = coresOf(l);
     $e('emu-eyebrow').textContent = l ? 'Emulator' : console ? 'No emulator set yet' : 'Consoles and emulators';
     $e('emu-title').textContent = l ? emulatorName(l.exe) : console ? `Choose how to play ${console}` : 'Add a console';
     $e('emu-search').value = '';
     $e('emu-exe').value = l?.exe || '';
     $e('emu-args').value = l?.args || '';
-    $e('emu-core').value = l?.core || '';
-    $e('emu-advanced').open = !!(l?.args || l?.core);
+    $e('emu-advanced').open = !!l?.args || Object.keys(cores).length > 0;
     $e('emu-remove').classList.toggle('hidden', !l);
     $e('emu-save').textContent = l ? 'Save' : 'Add';
     $e('emu-error').textContent = '';
@@ -105,6 +107,13 @@ function knowConsoles() {
   }
   window.openEmulator = console => edit(null, console);
 
+  // RetroArch's core per console. Arcade 3.0.1 kept one for all of them: it stays with the consoles it can be meant
+  // for (launchers.rs core_for)
+  function coresOf(l) {
+    const own = { ...(l?.cores || {}) }, list = (l?.consoles || []).filter(c => c !== 'RetroArch');
+    if (l?.core) for (const c of list) if (!own[c] && (list.length === 1 || !retroConsoles().includes(c))) own[c] = l.core;
+    return own;
+  }
   const plain = t => t.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
   function drawConsoles() {
     const typed = $e('emu-search').value.trim(), q = plain(typed);
@@ -113,8 +122,13 @@ function knowConsoles() {
     // The ticked ones stay first as they were when the dialog opened, so nothing jumps while ticking
     const first = new Set(editing ? editing.consoles : []);
     hits.sort((a, b) => first.has(b) - first.has(a));
-    $e('emu-consoles').innerHTML = hits.map(p => `<button type="button" class="emu-pick${chosen.has(p) ? ' on' : ''}" aria-pressed="${chosen.has(p)}" data-pick="${esc(p)}">${tile(p)}<span>${esc(p)}</span></button>`).join('') +
-      (q && !hits.length ? `<button type="button" class="emu-pick emu-new" data-pick="${esc(typed)}"><span class="emu-tile"><svg class="i" aria-hidden="true"><use href="#i-plus"/></svg></span><span>Add “${esc(typed)}”</span></button>` : '');
+    $e('emu-consoles').innerHTML = hits.map(p => `<button type="button" class="emu-pick${chosen.has(p) ? ' on' : ''}" aria-pressed="${chosen.has(p)}" data-pick="${esc(p)}" title="${esc(p)}">${pickTile(p)}<span>${esc(p)}</span></button>`).join('') +
+      (q && !hits.length ? reserved(q) ? `<p class="emu-none">${reserved(q)}</p>` : `<button type="button" class="emu-pick emu-new" data-pick="${esc(typed)}"><span class="emu-tile"><svg class="i" aria-hidden="true"><use href="#i-plus"/></svg></span><span>Add “${esc(typed)}”</span></button>` : '');
+  }
+  // Names Arcade uses for something else can't be a console of their own
+  function reserved(q) {
+    const p = [...NO_EMULATOR].find(p => plain(p) === q);
+    return !p ? '' : isStore(p) ? `${p} games don’t need an emulator. Add them under Steam and Epic Games, in Settings.` : p === 'RetroArch' ? 'RetroArch is a program, not a console. Choose the consoles it should run, then choose RetroArch as the program.' : p === 'GameCube / Wii' ? 'Choose GameCube and Wii: they are two consoles here.' : `“${p}” is a name Arcade uses for something else. Please type another one.`;
   }
   // What depends on the ticked consoles and the program: new consoles' games, other emulators, RetroArch's core
   function others() {
@@ -137,8 +151,26 @@ function knowConsoles() {
     const retro = isRetroArch({ exe: $e('emu-exe').value, retroarch: editing?.retroarch && editing.exe === $e('emu-exe').value });
     $e('emu-core-field').classList.toggle('hidden', !retro);
     if (retro && own.length) $e('emu-advanced').open = true;
+    if (retro) drawCores();
     $e('emu-retro').classList.toggle('hidden', !retro || retroConsoles().every(p => chosen.has(p)));
   }
+  // A core for each console that needs one chosen, or has one; the others use the best one installed
+  function drawCores() {
+    const list = [...chosen].filter(p => p !== 'RetroArch'), known = retroConsoles(), rows = list.filter(p => p in cores || !known.includes(p));
+    $e('emu-cores').innerHTML = rows.map(p => `<label class="settings-field">RetroArch core for ${esc(p)}<div class="path-picker"><input data-core="${esc(p)}" value="${esc(cores[p] || '')}" autocomplete="off" spellcheck="false" placeholder="${known.includes(p) ? 'Best installed one' : 'The core that runs it'}"><button type="button" data-browse-core="${esc(p)}">Browse</button></div></label>`).join('');
+    const more = list.filter(p => !rows.includes(p));
+    $e('emu-core-add').classList.toggle('hidden', !more.length);
+    $e('emu-core-add').innerHTML = '<option value="">Choose another core for a console…</option>' + more.map(p => `<option>${esc(p)}</option>`).join('');
+  }
+  $e('emu-core-add').addEventListener('change', e => { const p = e.target.value; if (!p) return; cores[p] = ''; drawCores(); $e('emu-cores').querySelector(`[data-browse-core="${CSS.escape(p)}"]`).focus(); });
+  $e('emu-cores').addEventListener('input', e => { cores[e.target.dataset.core] = e.target.value; });
+  $e('emu-cores').addEventListener('click', async e => {
+    const p = e.target.dataset.browseCore;
+    if (!p) return;
+    e.preventDefault();
+    const file = await window.arcade?.browseCore();
+    if (file) { cores[p] = file; drawCores(); }
+  });
   // The consoles RetroArch has a core for: in app.js's list they go from NES to Atomiswave
   const retroConsoles = () => platforms.slice(platforms.indexOf('NES'), platforms.indexOf('Atomiswave') + 1);
   $e('emu-retro').onclick = () => { retroConsoles().forEach(p => chosen.add(p)); drawConsoles(); drawRest(); };
@@ -162,7 +194,6 @@ function knowConsoles() {
   });
   $e('emu-exe').addEventListener('input', drawRest);
   $e('emu-browse').onclick = async () => { const file = await window.arcade?.browseExecutable(); if (file) { $e('emu-exe').value = file; $e('emu-error').textContent = ''; drawRest(); } };
-  $e('emu-core-browse').onclick = async () => { const file = await window.arcade?.browseCore(); if (file) $e('emu-core').value = file; };
   $e('emu-close').onclick = $e('emu-cancel').onclick = () => dialog.close();
 
   // Takes consoles from these emulators; one left with none is removed
@@ -176,10 +207,29 @@ function knowConsoles() {
     appSettings.consoles = appSettings.consoles.filter(c => used.has(c.name) || have.has(c.name));
   }
   const fail = (text, el) => { $e('emu-error').textContent = text; el.focus(); };
-  async function finish(text) {
-    forgetUnused();
-    try { await save(); } catch (error) { $e('emu-error').textContent = error.message || String(error); return; }
-    note = text;
+  // Runs a change on a copy of the settings. One that can't be saved leaves everything as it was.
+  async function change(make) {
+    if (saving) return;
+    saving = true;
+    const before = appSettings, id = editing?.id, buttons = [$e('emu-save'), $e('emu-remove')];
+    const pick = () => { if (id) editing = launchers().find(l => l.id === id) || null; };
+    buttons.forEach(b => { b.disabled = true; });
+    try {
+      appSettings = structuredClone(appSettings);
+      pick();
+      const text = make();
+      forgetUnused();
+      await save();
+      note = text;
+    } catch (error) {
+      appSettings = before;
+      pick();
+      $e('emu-error').textContent = error.message || String(error);
+      return;
+    } finally {
+      saving = false;
+      buttons.forEach(b => { b.disabled = false; });
+    }
     dialog.close();
     renderEmulators();
     render();
@@ -187,14 +237,16 @@ function knowConsoles() {
   }
   $e('emulator-form').addEventListener('submit', async e => {
     e.preventDefault();
-    const exe = $e('emu-exe').value.trim().replace(/^"(.*)"$/, '$1'), args = $e('emu-args').value.trim(), core = $e('emu-core-field').classList.contains('hidden') ? '' : $e('emu-core').value.trim();
+    const exe = $e('emu-exe').value.trim().replace(/^"(.*)"$/, '$1'), args = $e('emu-args').value.trim();
     const real = [...chosen].filter(c => c !== 'RetroArch');
+    const picked = $e('emu-core-field').classList.contains('hidden') ? {} : Object.fromEntries(real.filter(p => cores[p]?.trim()).map(p => [p, cores[p].trim()]));
     if (!real.length) return fail('Choose at least one console.', $e('emu-search'));
     if (!exe) return fail('Choose the program that runs it.', $e('emu-browse'));
     if (window.arcade?.pathsExist && !(await window.arcade.pathsExist([exe]))[0]) return fail('That program isn’t there. Check where it is, or press Browse.', $e('emu-exe'));
     const own = real.filter(p => !builtIn(p)), kinds = p => (types[p] ?? (ownConsole(p)?.extensions || MORE_CONSOLES[p] || []).join(',')).split(/[\s,;]+/).map(x => x.replace(/^[*.]+/, '').toLowerCase()).filter(Boolean);
     const empty = own.find(p => !kinds(p).length);
     if (empty) return fail(`Type which files are ${empty} games, like iso or zip.`, $e('emu-own').querySelector(`[data-own="${CSS.escape(empty)}"] [data-types]`));
+    await change(() => {
     let changed = false; // whether there may be games to look for
     for (const p of own) {
       const next = { name: p, folder: (folders[p] ?? ownConsole(p)?.folder ?? '').trim(), extensions: kinds(p) };
@@ -204,23 +256,26 @@ function knowConsoles() {
     }
     const over = others(), added = [...chosen].filter(c => !editing?.consoles.includes(c));
     if (!keepBoth) take(over, added);
-    if (editing) Object.assign(editing, { retroarch: !!editing.retroarch && editing.exe === exe, exe, args, core, consoles: [...chosen] });
+    if (editing) Object.assign(editing, { retroarch: !!editing.retroarch && editing.exe === exe, exe, args, core: '', cores: picked, consoles: [...chosen] });
     else {
       // The same program set up the same way gains the consoles instead of being listed twice
-      const same = launchers().find(l => l.exe.toLowerCase() === exe.toLowerCase() && (l.args || '') === args && (l.core || '') === core);
-      if (same) same.consoles = [...new Set([...same.consoles, ...chosen])];
+      const same = launchers().find(l => l.exe.toLowerCase() === exe.toLowerCase() && (l.args || '') === args);
+      if (same) { same.cores = { ...coresOf(same), ...picked }; same.core = ''; same.consoles = [...new Set([...same.consoles, ...chosen])]; }
       else {
         const used = new Set(launchers().map(l => l.id));
         let n = 1; while (used.has('e' + n)) n++;
-        appSettings.launchers = [...launchers(), { id: 'e' + n, exe, consoles: [...chosen], args, core }];
+        appSettings.launchers = [...launchers(), { id: 'e' + n, exe, consoles: [...chosen], args, cores: picked }];
       }
     }
     const names = real.length > 2 ? `${real.length} consoles` : real.join(' and ');
-    await finish(`${esc(names)} ${real.length > 1 ? 'play' : 'plays'} in ${esc(emulatorName(exe))}.` + (changed || real.some(p => !games.some(g => g.platform === p)) ? ' <button type="button" class="link-button" data-scan>Scan for games now</button>' : ''));
+    return `${esc(names)} ${real.length > 1 ? 'play' : 'plays'} in ${esc(emulatorName(exe))}.` + (changed || real.some(p => !games.some(g => g.platform === p)) ? ' <button type="button" class="link-button" data-scan>Scan for games now</button>' : '');
+    });
   });
   $e('emu-remove').onclick = () => {
     const name = emulatorName(editing.exe);
-    appSettings.launchers = launchers().filter(l => l !== editing);
-    finish(`${esc(name)} was taken off the list. The program itself and your games are still there.`);
+    change(() => {
+      appSettings.launchers = launchers().filter(l => l !== editing);
+      return `${esc(name)} was taken off the list. The program itself and your games are still there.`;
+    });
   };
 })();

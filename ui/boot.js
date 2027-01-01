@@ -77,6 +77,8 @@
     running = null;
   }
 
+  const startingIn = name => !name ? 'Starting…' : isStore(name) ? `${name} is starting it` : `Starting in ${name}`;
+
   async function boot(title, emulator) {
     const g = games.find(x => x.title === title);
     if (!window.arcade || !g) return realLaunch(title, emulator);
@@ -97,24 +99,25 @@
     el.style.cssText = look.theme === 'retro' && CONSOLE_COLOURS[platform] ? `--c:${consoleColour(platform)};--bg1:oklch(from var(--c) min(l, .5) c h);--bg2:oklch(from var(--c) .28 calc(c * .8) h);--bg3:oklch(from var(--c) .13 calc(c * .5) h)` : '';
     $b('boot-wall').style.backgroundImage = '';
     $b('boot-wall').classList.remove('on');
-    walls.wall(wallPictures(shownGames[platform])).ready.then(url => { if (url && turning === spin) { $b('boot-wall').style.backgroundImage = `url("${url}")`; $b('boot-wall').classList.add('on'); } });
+    walls.wall(wallPictures(shownGames[platform] || shownGames[g.platform])).ready.then(url => { if (url && turning === spin) { $b('boot-wall').style.backgroundImage = `url("${url}")`; $b('boot-wall').classList.add('on'); } });
     $b('boot-eyebrow').textContent = `${look.verb || 'BOOTING'} ${look.name.toUpperCase()}`;
     $b('boot-console').textContent = look.name;
     $b('boot-console').classList.toggle('long', look.name.length > 9); // "PlayStation 2" needs a smaller size to fit
     $b('boot-title').textContent = g.info?.name || title;
     // The emulator's own name ("Azahar"), from the game's details; the launch itself only answers with the console.
     let emu = playChoices(g).find(c => c.value === emulator)?.name || gameDetails[title]?.emulator;
-    $b('boot-status').textContent = emu ? `Starting in ${emu}` : 'Starting…';
+    $b('boot-status').textContent = startingIn(emu);
     $b('boot-status').classList.remove('error');
     $b('boot-bar').style.transition = 'none';
     $b('boot-bar').style.width = '0%';
     running = title;
     requestAnimationFrame(() => requestAnimationFrame(() => {
+      if (running !== title || turning !== spin) return; // closed again before it was shown
       el.classList.add('shown');
       $b('boot-bar').style.transition = `width ${SHOW_MS - 300}ms cubic-bezier(.3,.6,.4,1)`;
       $b('boot-bar').style.width = '100%';
     }));
-    if (!emu) window.arcade.gameDetails?.(title).then(d => { if (!d?.emulator) return; emu = d.emulator; if (running === title) $b('boot-status').textContent = `Starting in ${emu}`; }).catch(() => {});
+    if (!emu) window.arcade.gameDetails?.(title).then(d => { if (!d?.emulator) return; emu = d.emulator; if (running === title) $b('boot-status').textContent = startingIn(emu); }).catch(() => {});
     const started = Date.now();
     await new Promise(r => { skipWait = r; later(LAUNCH_AT, r); });
     skipWait = null;
@@ -123,9 +126,9 @@
       const result = await window.arcade.launch(title, emulator ?? null);
       markPlayed(title);
       const name = emu || result.emulator;
-      $('#scan-status').textContent = `Launched with ${name}. Playtime will be saved when the emulator closes.`;
+      $('#scan-status').textContent = isStore(g.platform) ? `Started in ${name}.` : `Launched with ${name}. Playtime will be saved when the emulator closes.`;
       if (running !== title) return;
-      $b('boot-status').textContent = `Starting in ${name}`;
+      $b('boot-status').textContent = startingIn(name);
       later(Math.max(0, SHOW_MS - (Date.now() - started)), () => {
         el.classList.add('black');
         later(1400, stop);
@@ -147,5 +150,5 @@
   el.addEventListener('click', stop);
   // For Big Picture (bigpicture.js): its keys and buttons wait while the launch screen is up, and A or B closes it
   window.bootScreen = { active: () => !!running || el.classList.contains('shown'), stop };
-  document.addEventListener('keydown', e => { if (e.key === 'Escape' && !el.classList.contains('hidden')) { e.stopImmediatePropagation(); stop(); } }, true);
+  document.addEventListener('keydown', e => { if (e.key === 'Escape' && window.bootScreen.active()) { e.stopImmediatePropagation(); stop(); } }, true);
 })();

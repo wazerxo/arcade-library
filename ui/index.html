@@ -34,6 +34,7 @@
     <symbol id="i-grid" viewBox="0 0 24 24"><path d="M4.5 4.5h6v6h-6zM13.5 4.5h6v6h-6zM4.5 13.5h6v6h-6zM13.5 13.5h6v6h-6z"/></symbol>
     <symbol id="i-list" viewBox="0 0 24 24"><path d="M4 6.5h16M4 12h16M4 17.5h16"/></symbol>
     <symbol id="i-folder" viewBox="0 0 24 24"><path d="M3.5 18V6.5h6l2 2.5h9v9z"/></symbol>
+    <symbol id="i-pad" viewBox="0 0 24 24"><path d="M7.5 7.5h9a5 5 0 0 1 4.9 6l-.5 2.6a2.3 2.3 0 0 1-4 1L15 15H9l-1.9 2.1a2.3 2.3 0 0 1-4-1l-.5-2.6a5 5 0 0 1 4.9-6zM8.5 9.8v3M7 11.3h3M15 12.3h.01M17 10.3h.01"/></symbol>
     <symbol id="i-cube" viewBox="0 0 24 24"><path d="M12 3.5 20 8v8l-8 4.5L4 16V8zM4 8l8 4.5L20 8M12 12.5v8"/></symbol>
   </svg>
   <div class="backdrop" id="backdrop" aria-hidden="true"></div>
@@ -186,7 +187,7 @@
         <button type="button" id="emu-retro" class="link-button hidden">Tick every console RetroArch plays</button>
         <div id="emu-others" class="emu-others hidden"></div>
         <details id="emu-advanced"><summary>More options</summary>
-          <label class="settings-field" id="emu-core-field">RetroArch core<div class="path-picker"><input id="emu-core" autocomplete="off" spellcheck="false" placeholder="Best installed one for each console"><button type="button" id="emu-core-browse">Browse</button></div></label>
+          <div id="emu-core-field"><div id="emu-cores"></div><select id="emu-core-add" aria-label="Choose a RetroArch core for a console"></select></div>
           <label class="settings-field">Launch options<input id="emu-args" autocomplete="off" spellcheck="false" placeholder="Usually not needed"></label>
           <p class="settings-note">Extra words for the program, like --fullscreen. If it needs the game in a special place, write {game} where the file goes: --run {game} --fullscreen</p>
         </details>

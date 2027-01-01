@@ -40,18 +40,19 @@
     }
     busy = false;
     render();
+    draw(); // the buttons work again even if looking at the stores fails
     renderStores();
   }
   el('store-list').addEventListener('click', e => {
     const b = e.target.closest('button');
     if (!b) return;
     const list = stores.find(s => s.name === (b.dataset.storeAdd || b.dataset.storeChoose)).missing;
-    b.dataset.storeAdd ? add(list) : window.pickGames(list, 'settings');
+    b.dataset.storeAdd ? add(list) : window.pickGames(list, 'store');
   });
   el('store-offer').addEventListener('click', e => {
     const what = e.target.closest('[data-offer]')?.dataset.offer, list = offered();
     if (what === 'add') add(list);
-    else if (what === 'choose') window.pickGames(list, 'settings');
+    else if (what === 'choose') window.pickGames(list, 'store');
     else if (what === 'no') { localStorage.setItem(SEEN, JSON.stringify([...new Set([...getSaved(SEEN, []), ...list.map(g => g.path)])])); draw(); }
   });
   // Once the page has settled: looking costs a moment of disk reading

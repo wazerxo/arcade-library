@@ -54,7 +54,8 @@ text::re!(C_X360, r"\b(xbox ?360|x360)\b");
 text::re!(C_XBOX, r"\bxbox\b");
 text::re!(C_PS2, r"\b(ps2|playstation ?2)\b");
 text::re!(C_PS3, r"\b(ps3|playstation ?3)\b");
-text::re!(C_OTHER, r"\b(snes|super nintendo|nes|gba|game ?boy|playstation|ps[145]|psx|psp|vita|xbox one|series x|pc|sega|genesis)\b");
+text::re!(C_OTHER, r"\b(snes|super nintendo|nes|gba|game ?boy|playstation|ps[145]|psx|psp|vita|xbox one|series x|sega|genesis)\b");
+text::re!(C_PC, r"\b(pc|windows|steam)\b");
 
 /// The consoles a title names ("Wii U" is not "Wii", "3DS" is not "DS").
 fn consoles_in(lower: &str) -> Vec<&'static str> {
@@ -66,7 +67,7 @@ fn consoles_in(lower: &str) -> Vec<&'static str> {
             t = re.replace_all(&t, " ").into_owned();
         }
     }
-    for (re, name) in [(&*C_WII, "Wii"), (&*C_DS, "DS"), (&*C_SWITCH, "Switch"), (&*C_GC, "GameCube"), (&*C_N64, "N64"), (&*C_XBOX, "Xbox"), (&*C_OTHER, "Other")] {
+    for (re, name) in [(&*C_WII, "Wii"), (&*C_DS, "DS"), (&*C_SWITCH, "Switch"), (&*C_GC, "GameCube"), (&*C_N64, "N64"), (&*C_XBOX, "Xbox"), (&*C_PC, "PC"), (&*C_OTHER, "Other")] {
         if re.is_match(&t) {
             out.push(name);
         }
@@ -86,7 +87,10 @@ fn own_consoles(platform: &str) -> &'static [&'static str] {
         "PS3" => &["PS3"],
         "Xbox" => &["Xbox"],
         "Xbox 360" => &["Xbox 360"],
-        _ => &[],
+        "N64" => &["N64"],
+        "Steam" | "Epic Games" | "Recomp" => &["PC"],
+        // The older consoles aren't told apart
+        _ => &["Other"],
     }
 }
 text::re!(DUMP,r"(?i)\[[0-9a-f]{16}\]|^[0-9a-f]{16}$");

@@ -64,7 +64,7 @@ pub fn game_id(game: &Game) -> Option<String> {
         "DS" => crate::discs::ds_game_code(path),
         "PS2" if ext == ".iso" => crate::discs::ps2_serial(path),
         "Xbox" if ext == ".iso" || ext == ".xiso" => crate::discs::xbox_title_id(path),
-        "GameCube" | "Wii" => {
+        "GameCube" | "Wii" | "GameCube / Wii" => {
             let offset = match ext.as_str() {
                 ".ciso" => 0x8000,
                 ".rvz" | ".wia" => 0x58,
@@ -400,11 +400,11 @@ pub fn collect(app_data: &Path, documents: Option<&Path>, emulators: &Map<String
         sources.push((&["3DS"], read_id_second_pairs(&dir.join("sysdata").join("play_time.bin"))));
     }
     for dir in unique(exe_dirs(&["GameCube", "Wii"]).into_iter().flat_map(|e| dolphin_dirs(e, app_data, documents)).collect()) {
-        sources.push((&["GameCube", "Wii"], read_dolphin(&dir.join("Config").join("TimePlayed.ini"))));
+        sources.push((&["GameCube", "Wii", "GameCube / Wii"], read_dolphin(&dir.join("Config").join("TimePlayed.ini"))));
     }
     // Linux Dolphin keeps TimePlayed.ini straight in ~/.config/dolphin-emu
     for dir in existing_dirs(linux_dirs("config", "dolphin-emu", "org.DolphinEmu.dolphin-emu")) {
-        sources.push((&["GameCube", "Wii"], read_dolphin(&dir.join("TimePlayed.ini"))));
+        sources.push((&["GameCube", "Wii", "GameCube / Wii"], read_dolphin(&dir.join("TimePlayed.ini"))));
     }
     for mlc in unique(exe_dirs(&["Wii U"]).into_iter().flat_map(|e| existing_dirs(cemu_mlc_dirs(&cemu_dirs(e, app_data)))).collect()) {
         let file = ["usr", "save", "system", "pdm", "80000001", "PlayStats.dat"].iter().fold(mlc, |p, s| p.join(s));
@@ -517,13 +517,24 @@ fn find_record(records: &Records, game: &Game) -> Option<Rec> {
 pub fn apply(games: &mut [Game], app_data: &Path, documents: Option<&Path>, emulators: &Map<String, Value>) -> bool {
     let by_platform = collect(app_data, documents, emulators);
     let launcher = by_platform.get(crate::recomp::PLATFORM);
+    let retroarch = crate::launchers::paths(emulators, "RetroArch");
     let mut changed = false;
     for game in games.iter_mut() {
         // RetroArch's games carry their console ("NES"), its logs are kept under RetroArch
         let source = if crate::retro::by_platform(game.platform()).is_some() { "RetroArch" } else { game.platform() };
-        let record = by_platform.get(source).and_then(|records| find_record(records, game));
+        let mut record = by_platform.get(source).and_then(|records| find_record(records, game));
+        // Any other console set to run in RetroArch (PS2, or one the player added): its log by the game's file name
+        if source != "RetroArch" && crate::launchers::paths(emulators, source).iter().any(|e| retroarch.contains(e)) {
+            let log = game.path().and_then(|p| Path::new(p).file_stem()).map(|s| format!("file:{}", s.to_string_lossy().to_lowercase()));
+            if let Some(r) = log.and_then(|k| by_platform.get("RetroArch")?.get(&k)) {
+                let own = record.get_or_insert_with(Rec::default);
+                own.seconds = own.seconds.max(r.seconds);
+                own.last_played = own.last_played.take().max(r.last_played.clone());
+            }
+        }
         // No record (the ROM drive unplugged, the emulator's folder away): the saved time stays
-        let seconds = record.as_ref().map_or(game.num("emulatorSeconds"), |r| r.seconds.round());
+        // (so does it with a record that only says when the game was played, not how long)
+        let seconds = record.as_ref().map(|r| r.seconds.round()).filter(|s| *s > 0.0).unwrap_or(game.num("emulatorSeconds"));
         if game.num("emulatorSeconds") != seconds {
             game.set("emulatorSeconds", seconds as u64);
             changed = true;
@@ -612,5 +623,31 @@ mod tests {
         fs::write(dir.join("retroarch.cfg"), "playlist_directory = \":\\playlists\"\nruntime_log_directory = \"default\"\n").unwrap();
         let r = read_retroarch(&retroarch_log_dir(&dir));
         assert_eq!(r["file:chrono trigger"].seconds, 5405.0);
+    }
+
+    #[test]
+    fn retroarch_time_reaches_any_console_it_plays() {
+        let dir = folder("ra-any");
+        let logs = dir.join("playlists").join("logs");
+        fs::create_dir_all(&logs).unwrap();
+        fs::write(logs.join("Zed.lrtl"), r#"{ "version": "1.0", "runtime": "1:00:00", "last_played": "2026-11-28 21:05:00" }"#).unwrap();
+        let exe = Value::from(dir.join("retroarch.exe").to_string_lossy().into_owned());
+        let emulators = Map::from_iter([("PSP".to_string(), exe.clone()), ("RetroArch".to_string(), exe)]);
+        let game = |platform: &str, saved: u64| {
+            let mut g = Map::new();
+            g.set("title", "Zed");
+            g.set("platform", platform);
+            g.set("path", "/roms/Zed.iso");
+            g.set("emulatorSeconds", saved);
+            g
+        };
+        let mut games = vec![game("PSP", 0), game("MSX", 50)];
+        apply(&mut games, &dir, None, &emulators);
+        assert_eq!(games.iter().map(|g| g.num("emulatorSeconds")).collect::<Vec<_>>(), [3600.0, 50.0]);
+        // A record with a date but no time leaves the saved time
+        fs::write(logs.join("Zed.lrtl"), r#"{ "version": "1.0", "runtime": "0:00:00", "last_played": "2026-11-29 21:05:00" }"#).unwrap();
+        apply(&mut games, &dir, None, &emulators);
+        assert_eq!(games[0].num("emulatorSeconds"), 3600.0);
+        let _ = fs::remove_dir_all(&dir);
     }
 }

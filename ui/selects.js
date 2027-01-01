@@ -52,8 +52,8 @@
       // Below the button, or above it when there's no room
       const r = button.getBoundingClientRect(), h = menu.offsetHeight;
       menu.style.minWidth = `${r.width}px`;
-      menu.style.left = `${Math.min(r.left, innerWidth - menu.offsetWidth - 6)}px`;
-      menu.style.top = `${r.bottom + 4 + h > innerHeight ? r.top - h - 4 : r.bottom + 4}px`;
+      menu.style.left = `${Math.max(6, Math.min(r.left, innerWidth - menu.offsetWidth - 6))}px`;
+      menu.style.top = `${r.bottom + 4 + h > innerHeight ? Math.max(6, r.top - h - 4) : r.bottom + 4}px`;
       button.setAttribute('aria-expanded', 'true');
       openMenu = { menu, button };
       (menu.querySelector('.on') || menu.firstElementChild)?.focus();

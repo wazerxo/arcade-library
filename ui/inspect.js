@@ -309,8 +309,11 @@
     if (mode === 'closed') { ry = Math.round(ry / 360) * 360; setMode('open'); }
     else if (mode === 'open') { ry = Math.round(ry / 360) * 360 + 24; rx = 8; setMode('closed'); }
   }
+  // Something that waits for the case to open: dropped when Inspect closes, or opens another game, before then
+  let soonTimer = 0;
+  const soon = fn => { clearTimeout(soonTimer); soonTimer = setTimeout(() => { if (g && dlg.open) fn(); }, 650); };
   function takeOut() {
-    if (mode === 'closed') { toggleOpen(); setTimeout(takeOut, 650); return; }
+    if (mode === 'closed') { toggleOpen(); soon(takeOut); return; }
     if (mode !== 'open') return;
     flipped = false;
     mediaZoom = 1;
@@ -346,7 +349,7 @@
   // ---------- The manual ----------
   function readManual() {
     if (!g.manual?.pages?.some(Boolean)) { openPick(); return; }
-    if (mode === 'closed') { toggleOpen(); setTimeout(readManual, 650); return; }
+    if (mode === 'closed') { toggleOpen(); soon(readManual); return; }
     spread = 0;
     bookZoom = 1;
     bookPan = { x: 0, y: 0 };
@@ -368,7 +371,9 @@
   const sides = s => s === 0 ? [-1, 0] : [s * 2 - 1, s * 2];
   function renderBook() {
     const book = el('inspect-book'), first = manualPages()[0];
+    const game = g;
     const draw = () => {
+      if (g !== game || !g?.manual) return; // closed, or another game, before the page was measured
       const p = pageSize(), [l, r] = sides(spread);
       book.style.setProperty('--pw', `${p.w}px`);
       book.style.setProperty('--ph', `${p.h}px`);
@@ -404,7 +409,8 @@
     book.classList.toggle('at-cover', next === 0);
     book.classList.toggle('at-end', nr >= g.manual.pages.length);
     requestAnimationFrame(() => requestAnimationFrame(() => leaf.classList.add('go')));
-    setTimeout(() => { spread = next; turning = false; renderBook(); }, 720);
+    const game = g;
+    setTimeout(() => { turning = false; if (g !== game || mode !== 'manual') return; spread = next; renderBook(); }, 720);
   }
 
   async function openPick(query) {
@@ -425,6 +431,7 @@
       box.innerHTML = list.length ? list.map((c, i) => `<div class="pick-row"><img src="${esc(c.thumb)}" alt="" loading="lazy" data-hide-broken><div><b>${esc(c.title)}</b><span>${[c.pages ? `${c.pages} pages` : '', c.language ? esc(c.language) : ''].filter(Boolean).join(' · ') || 'Internet Archive'}</span></div><button type="button" class="link-button" data-external="${esc(c.url)}">View</button><button type="button" class="primary" data-use="${i}">USE THIS</button></div>`).join('')
         : `<p class="pick-note">No scanned manual found for “${esc(query)}”.${/Switch|3DS|Wii U/.test(g.platform) ? ` Most ${esc(g.platform)} games had their manual built into the game instead of a paper booklet, so there is often nothing to scan. You can still try another name above.` : ' Try a shorter or different name above.'}</p>`;
     } catch (error) {
+      if (g?.title !== title) return;
       box.innerHTML = `<p class="pick-note error">${esc(String(error))}</p>`;
     } finally { pickBusy = false; }
   }
@@ -472,9 +479,11 @@
   }
   async function removeManual() {
     if (!g.manual || !confirm('Remove this manual from the game? You can choose another one afterwards.')) return;
-    await window.arcade?.manualClear?.(g.title);
-    delete g.manual;
+    const game = g;
+    await window.arcade?.manualClear?.(game.title);
+    delete game.manual;
     if (!window.arcade) try { localStorage.setItem('arcade.games', JSON.stringify(games)); } catch {}
+    if (g !== game) return;
     if (mode === 'manual') setMode('open');
     paint();
   }
@@ -488,8 +497,10 @@
     renderSource();
     try {
       const found = await window.arcade.caseArt(title, refresh);
+      // Downloaded again into the same file: a new address, so the old picture isn't shown from memory
+      if (refresh && found) for (const k of ['full', 'front', 'back', 'spine', 'disc', 'cart']) if (typeof found[k] === 'string') found[k] += `?v=${Date.now()}`;
       const game = games.find(x => x.title === title);
-      if (game) { game.caseArt = found; if (!window.arcade) try { localStorage.setItem('arcade.games', JSON.stringify(games)); } catch {} }
+      if (game) { game.caseArt = found; window.bigPicture?.refresh(title); if (!window.arcade) try { localStorage.setItem('arcade.games', JSON.stringify(games)); } catch {} }
       if (g?.title === title) {
         art = found || {};
         say(found?.none ? 'No box scans found for this game, so Arcade drew the case from its cover.' : '');
@@ -500,10 +511,13 @@
     } finally {
       artBusy = false;
       if (g?.title === title) renderSource();
+      else if (g && dlg.open && !g.caseArt) fetchArt(false); // another game was opened meanwhile
     }
   }
   async function preload() {
+    const game = g;
     await Promise.all([art.full, art.front || g.cover, art.spine].map(loadSize));
+    if (g !== game) return;
     paint();
     layout();
   }
@@ -522,6 +536,7 @@
   function open(title) {
     const game = games.find(x => x.title === title);
     if (!game) return;
+    clearTimeout(soonTimer);
     g = game;
     spec = specFor(g);
     art = g.caseArt && !g.caseArt.none ? g.caseArt : (g.caseArt || {});
@@ -540,6 +555,7 @@
     if (!g.caseArt && desktop()) fetchArt(false);
   }
   function close() {
+    clearTimeout(soonTimer);
     dlg.classList.remove('shown');
     dlg.close();
     g = null;
@@ -659,6 +675,6 @@
   el('game-poster').addEventListener('click', () => open(currentGame));
   el('game-poster').title = 'Inspect the case';
   document.addEventListener('keydown', e => {
-    if (e.key.toLowerCase() === 'i' && !e.ctrlKey && !e.altKey && !e.metaKey && currentPage === 'game' && !document.body.classList.contains('bp-on') && !document.querySelector('dialog[open]') && !['TEXTAREA', 'INPUT', 'SELECT'].includes(document.activeElement?.tagName)) open(currentGame);
+    if (e.key.toLowerCase() === 'i' && !e.ctrlKey && !e.altKey && !e.metaKey && currentPage === 'game' && !document.body.classList.contains('bp-on') && !window.bootScreen?.active() && !document.querySelector('dialog[open]') && !['TEXTAREA', 'INPUT', 'SELECT'].includes(document.activeElement?.tagName)) open(currentGame);
   });
 })();

@@ -1,5 +1,5 @@
 //! The emulators the player added in Settings: any program, for any consoles, kept in settings.launchers as
-//! { id, exe, consoles: ["NES", …], args, core }. A console with several asks which one to use on each launch.
+//! { id, exe, consoles: ["NES", …], args, cores: { "PSP": "….dll" } }. A console with several asks which one to use on each launch.
 //! Consoles Arcade doesn't scan by itself are in settings.consoles as { name, folder, extensions }.
 //!
 //! Known programs are started the way each of them expects (by file name, whatever console they're used for);
@@ -14,12 +14,24 @@ pub struct Launcher {
     pub consoles: Vec<String>,
     /// Extra launch options. With {game}, {name} or {folder} in them they are the whole command line.
     pub args: String,
-    /// RetroArch only: the core to use, instead of the best installed one
+    /// RetroArch only: the core for a console, instead of the best installed one (console -> file)
+    pub cores: Map<String, Value>,
+    /// Arcade 3.0.1 kept one core for all of an emulator's consoles
     pub core: String,
     /// Set for a RetroArch whose program goes by another name
     pub retroarch: bool,
 }
 impl Launcher {
+    /// The core set for a console. 3.0.1's single one only counts where it can be meant: for an emulator with one
+    /// console, or a console Arcade knows no core for. Otherwise a core picked for PSP would also run NES.
+    fn core_for(&self, platform: &str) -> String {
+        let own = self.cores.get(platform).and_then(Value::as_str).unwrap_or("").trim();
+        if !own.is_empty() {
+            return own.to_string();
+        }
+        let alone = self.consoles.iter().filter(|c| *c != "RetroArch").count() <= 1;
+        if alone || retro::by_platform(platform).is_none() { self.core.clone() } else { String::new() }
+    }
     fn kind(&self) -> Kind {
         if self.retroarch { Kind::RetroArch } else { kind(&self.exe) }
     }
@@ -38,6 +50,7 @@ pub fn all(db: &Db) -> Vec<Launcher> {
             exe: text(v, "exe"),
             consoles: v["consoles"].as_array().into_iter().flatten().filter_map(|c| c.as_str().map(String::from)).collect(),
             args: text(v, "args"),
+            cores: v["cores"].as_object().cloned().unwrap_or_default(),
             core: text(v, "core"),
             retroarch: v["retroarch"] == true,
         })
@@ -110,7 +123,9 @@ pub fn from_old_settings(settings: &mut Map<String, Value>) {
             _ => "",
         };
         // One program set for two consoles (Dolphin) is one emulator
-        let same = list.iter_mut().find(|l| l["exe"].as_str().is_some_and(|e| e.eq_ignore_ascii_case(&exe)) && l["args"] == args);
+        // (a RetroArch under another name is started in its own way, so it stays an emulator of its own)
+        let renamed = key == "RetroArch" && kind(&exe) != Kind::RetroArch;
+        let same = list.iter_mut().filter(|_| !renamed).find(|l| l["exe"].as_str().is_some_and(|e| e.eq_ignore_ascii_case(&exe)) && l["args"] == args);
         if let Some(have) = same.and_then(|l| l["consoles"].as_array_mut()) {
             for c in consoles {
                 if !have.iter().any(|h| h == c) {
@@ -138,15 +153,17 @@ fn kind(exe: &str) -> Kind {
     // The file's name on either system ("net.pcsx2.PCSX2" is its Flatpak)
     let name = exe.rsplit(['/', '\\']).next().unwrap_or("").to_lowercase();
     let has = |n: &str| name.contains(n);
+    // The name on its own, not the end of another one: "psxemu" isn't xemu
+    let word = |n: &str| name.match_indices(n).any(|(at, _)| !name[..at].ends_with(|c: char| c.is_alphanumeric()));
     if has("retroarch") {
         Kind::RetroArch
-    } else if has("cemu") {
+    } else if word("cemu") {
         Kind::Cemu
     } else if has("pcsx2") {
         Kind::Pcsx2
     } else if has("rpcs3") {
         Kind::Rpcs3
-    } else if has("xemu") {
+    } else if word("xemu") {
         Kind::Xemu
     } else if name.starts_with("mame") {
         Kind::Mame
@@ -205,8 +222,9 @@ pub fn command(l: &Launcher, platform: &str, game: &str, old_core: impl Fn(&str)
         // MAME knows its games by their short name, in a folder of sets
         Kind::Mame => vec!["-rompath".into(), folder(), stem()],
         Kind::RetroArch => {
-            let core = if !l.core.is_empty() {
-                l.core.clone()
+            let own = l.core_for(platform);
+            let core = if !own.is_empty() {
+                own
             } else if platform == "RetroArch" {
                 old_core("RetroArch core")
             } else {
@@ -271,7 +289,7 @@ mod tests {
     use super::*;
 
     fn emu(exe: &str, args: &str) -> Launcher {
-        Launcher { id: "e1".into(), exe: exe.into(), consoles: vec![], args: args.into(), core: String::new(), retroarch: false }
+        Launcher { id: "e1".into(), exe: exe.into(), consoles: vec![], args: args.into(), cores: Map::new(), core: String::new(), retroarch: false }
     }
     fn line(exe: &str, args: &str, platform: &str, game: &str) -> Vec<String> {
         command(&emu(exe, args), platform, game, |_| String::new()).unwrap()
@@ -305,6 +323,46 @@ mod tests {
         assert_eq!(for_console(&db, "PS2")[0].args, "-batch -- {game}");
         assert!(for_console(&db, "DS").is_empty());
         assert_eq!(paths(&by_console(&db), "RetroArch"), ["/e/retroarch"]);
+    }
+
+    #[test]
+    fn a_core_stays_with_its_console() {
+        let dir = std::env::temp_dir().join(format!("arcade-cores-{}", std::process::id()));
+        std::fs::create_dir_all(dir.join("cores")).unwrap();
+        let core = |n: &str| dir.join("cores").join(format!("{n}_libretro.{}", std::env::consts::DLL_EXTENSION)).to_string_lossy().into_owned();
+        for n in ["mesen", "ppsspp"] {
+            std::fs::write(core(n), "").unwrap();
+        }
+        let exe = dir.join("retroarch.exe").to_string_lossy().into_owned();
+        let same = |a: &str, b: &str| assert_eq!(Path::new(a), Path::new(b));
+        let run = |l: &Launcher, p: &str| command(l, p, "/g/x", |_| String::new()).unwrap()[1].clone();
+        let mut l = Launcher { consoles: vec!["NES".into(), "PSP".into()], ..emu(&exe, "") };
+        l.cores.insert("PSP".into(), core("ppsspp").into());
+        same(&run(&l, "PSP"), &core("ppsspp"));
+        same(&run(&l, "NES"), &core("mesen"));
+        // 3.0.1's one core for everything
+        l.cores.clear();
+        l.core = core("ppsspp");
+        same(&run(&l, "PSP"), &core("ppsspp"));
+        same(&run(&l, "NES"), &core("mesen"));
+        l.consoles = vec!["NES".into()];
+        same(&run(&l, "NES"), &core("ppsspp"));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn only_the_program_itself_is_recognised() {
+        for (exe, is) in [("psxemu.exe", Kind::Other), ("dcemu.exe", Kind::Other), ("msxemu", Kind::Other), ("Cemu_2.6.exe", Kind::Cemu), ("xemu-lightgun.exe", Kind::Xemu), ("info.cemu.Cemu", Kind::Cemu), ("app.xemu.xemu", Kind::Xemu)] {
+            assert_eq!(kind(exe), is, "{exe}");
+        }
+    }
+
+    #[test]
+    fn a_renamed_retroarch_keeps_its_way_of_starting() {
+        let mut s = json!({ "emulators": { "DS": "/e/ra.exe", "RetroArch": "/e/ra.exe" } }).as_object().unwrap().clone();
+        from_old_settings(&mut s);
+        let db = Db::from_value(json!({ "settings": s, "pathsChecked": true }));
+        assert!(for_console(&db, "NES")[0].retroarch && !for_console(&db, "DS")[0].retroarch);
     }
 
     #[test]

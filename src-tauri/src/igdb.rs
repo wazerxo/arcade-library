@@ -280,6 +280,16 @@ async fn apply(st: &AppState, title: &str, row: &Value, keep_matched: bool) -> R
             game.set("cover", "");
         }
     }
+    // Another game than before (a wrong match fixed): its SteamGridDB entry, found by the old name, is wrong too,
+    // and so is the banner from it unless it was picked by hand
+    let before = game.get("info").and_then(|i| as_int(&i["igdbId"]));
+    if before != Some(id) {
+        game.remove("sgdbId");
+        game.remove("heroMiss");
+        if before.is_some() && game.str("heroSource") == "SteamGridDB" && !game.flag("heroPinned") {
+            game.set("heroSource", "");
+        }
+    }
     if game.str("heroSource") != "SteamGridDB" && game.str("heroSource") != crate::stores::STEAM {
         game.set("hero", "");
         game.set("heroSource", "");

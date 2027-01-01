@@ -147,7 +147,7 @@ pub async fn fetch_all(st: &AppState, only_missing: bool, only: Option<&std::col
         .db()
         .games
         .iter()
-        .filter(|g| !g.flag("heroPinned") && (!only_missing || g.str("heroSource") != "SteamGridDB"))
+        .filter(|g| !g.flag("heroPinned") && (!only_missing || (g.str("heroSource") != "SteamGridDB" && g.str("heroSource") != crate::stores::STEAM)))
         .filter(|g| only.is_none_or(|t| t.contains(g.title())))
         // Games with no banner last time are skipped, like games IGDB had no match for
         .filter(|g| !(only_missing && only.is_none() && g.flag("heroMiss")))
@@ -184,7 +184,8 @@ pub async fn fetch_all(st: &AppState, only_missing: bool, only: Option<&std::col
                     if !found {
                         game.set("heroMiss", true);
                     }
-                    if !found && game.str("heroSource") != "SteamGridDB" {
+                    // Steam's own banner (stores.rs) stays too
+                    if !found && game.str("heroSource") != "SteamGridDB" && game.str("heroSource") != crate::stores::STEAM {
                         game.set("hero", "");
                         game.set("heroSource", "");
                     }

@@ -242,6 +242,7 @@ function renderLooks() {
 // The arrows, and which decade is in view
 function shelfEnds() {
   const box = $('#systems'), end = box.scrollWidth - box.clientWidth;
+  if (!box.clientWidth) return; // on another page: measured again when the library opens (setPage)
   $('#systems-prev').disabled = box.scrollLeft < 4;
   $('#systems-next').disabled = box.scrollLeft > end - 4;
   $('.systems-foot').classList.toggle('hidden', end < 8);

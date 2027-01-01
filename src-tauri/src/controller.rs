@@ -95,6 +95,10 @@ fn home(app: &AppHandle) {
         return;
     }
     if let Some(w) = app.get_webview_window("main") {
+        // A game started through Steam, Epic or Recomp Launcher isn't one Arcade can follow, but it fills the screen
+        if !w.is_focused().unwrap_or(false) && full_screen_app() {
+            return;
+        }
         let _ = w.unminimize();
         let _ = w.show();
         // Windows won't hand focus to a background app on a controller press; staying on top for a moment does.
@@ -103,6 +107,19 @@ fn home(app: &AppHandle) {
         let _ = w.set_always_on_top(false);
     }
     let _ = app.emit(HOME_EVENT, ());
+}
+
+/// Whether another program has the whole screen (a game, usually).
+#[cfg(windows)]
+fn full_screen_app() -> bool {
+    use windows_sys::Win32::UI::Shell::{SHQueryUserNotificationState, QUNS_BUSY, QUNS_RUNNING_D3D_FULL_SCREEN};
+    let mut state = 0;
+    // SAFETY: an out-pointer to one value
+    unsafe { SHQueryUserNotificationState(&mut state) == 0 && (state == QUNS_BUSY || state == QUNS_RUNNING_D3D_FULL_SCREEN) }
+}
+#[cfg(not(windows))]
+fn full_screen_app() -> bool {
+    false
 }
 
 /// Sticks count as the d-pad past about half-way.

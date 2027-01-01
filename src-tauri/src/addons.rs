@@ -216,8 +216,8 @@ fn table(file: &mut fs::File, at: u64) -> Option<Vec<(String, u64)>> {
     if count > 4096 || names > 0x100000 {
         return None;
     }
-    let body = read(at + 16, count * size + names)?;
-    let data = at + 16 + body.len() as u64;
+    let body = read(at.checked_add(16)?, count * size + names)?;
+    let data = at.checked_add(16)?.checked_add(body.len() as u64)?;
     (0..count)
         .map(|i| {
             let e = i * size;
@@ -488,17 +488,24 @@ fn rpcs3_id(rpcs3: &Path, game: &Path) -> Option<String> {
         })
     })
 }
-fn ps3(game: &Game, rpcs3: Option<&Path>, found: &mut Found) {
+fn ps3(game: &Game, rpcs3: &[PathBuf], found: &mut Found) {
     let path = Path::new(game.path().unwrap_or(""));
     let sfo = crate::library::sfo_values(path);
-    let version = |m: &std::collections::HashMap<String, String>| m.get("APP_VER").or_else(|| m.get("VERSION")).filter(|v| !v.is_empty()).cloned();
-    found.base = version(&sfo).or_else(|| name_version(&file_name(path))).unwrap_or_else(|| "1.0".into());
-    let Some(rpcs3) = rpcs3 else { return };
+    found.base = ps3_version(&sfo).or_else(|| name_version(&file_name(path))).unwrap_or_else(|| "1.0".into());
+    for dir in rpcs3 {
+        ps3_in(dir, path, &sfo, found);
+    }
+}
+fn ps3_version(m: &std::collections::HashMap<String, String>) -> Option<String> {
+    m.get("APP_VER").or_else(|| m.get("VERSION")).filter(|v| !v.is_empty()).cloned()
+}
+/// What one RPCS3 has of a game. A second one with the same update or DLC adds nothing.
+fn ps3_in(rpcs3: &Path, path: &Path, sfo: &std::collections::HashMap<String, String>, found: &mut Found) {
     let Some(id) = sfo.get("TITLE_ID").cloned().filter(|i| !i.is_empty()).or_else(|| rpcs3_id(rpcs3, path)) else { return };
     let hdd = rpcs3.join("dev_hdd0");
     let installed = hdd.join("game").join(&id);
     if installed.is_dir() && !path.starts_with(&installed) {
-        if let Some(v) = version(&crate::library::sfo_values(&installed)).filter(|v| *v != found.base) {
+        if let Some(v) = ps3_version(&crate::library::sfo_values(&installed)).filter(|v| *v != found.base && found.updates.is_empty()) {
             found.update(&v, &format!("RPCS3 · dev_hdd0/game/{id}"), INSTALLED, true);
         }
     }
@@ -514,6 +521,9 @@ fn ps3(game: &Game, rpcs3: Option<&Path>, found: &mut Found) {
         }
     }
     for (stem, name) in &licences {
+        if found.dlc.iter().any(|d| d["detail"] == name.as_str()) {
+            continue;
+        }
         let label = stem.rsplit('-').next().unwrap_or(stem);
         found.dlc(label, name, INSTALLED, true, 1);
     }
@@ -596,10 +606,10 @@ fn header_version(game: &Game) -> Option<String> {
     let path = Path::new(game.path()?);
     let offset = match (game.platform(), ext_of(path).as_str()) {
         ("DS", ".nds" | ".srl" | ".dsi") => 0x1E,
-        ("GameCube" | "Wii", ".iso" | ".gcm") => 7,
-        ("GameCube" | "Wii", ".ciso") => 0x8007,
-        ("GameCube" | "Wii", ".rvz") => 0x5F,
-        ("GameCube" | "Wii", ".wbfs") => 0x207,
+        ("GameCube" | "Wii" | "GameCube / Wii", ".iso" | ".gcm") => 7,
+        ("GameCube" | "Wii" | "GameCube / Wii", ".ciso") => 0x8007,
+        ("GameCube" | "Wii" | "GameCube / Wii", ".rvz") => 0x5F,
+        ("GameCube" | "Wii" | "GameCube / Wii", ".wbfs") => 0x207,
         _ => return None,
     };
     byte_at(path, offset).filter(|&v| v < 100).map(|v| format!("1.{v}"))
@@ -626,11 +636,12 @@ fn wii_dlc(game: &Game, dolphin: &[PathBuf], found: &mut Found) {
 /// Everything the game page shows about a game's version, updates and DLC. Takes copies of the settings, so
 /// the library isn't locked while folders are read.
 pub fn find(game: &Game, root: &str, emulators: &Map<String, Value>, app_data: &Path, documents: Option<&Path>) -> Value {
-    let exe_dir = |key: &str| -> Option<PathBuf> {
-        // The console's first emulator
-        let exe = crate::launchers::paths(emulators, key).into_iter().next()?;
-        Path::new(exe).parent().map(Path::to_path_buf)
+    // The folders of all a console's emulators: one None when it has none, as the per-user folders still count
+    let exe_dirs = |keys: &[&str]| -> Vec<Option<PathBuf>> {
+        let dirs: Vec<Option<PathBuf>> = keys.iter().flat_map(|k| crate::launchers::paths(emulators, k)).map(|e| Path::new(e).parent().map(Path::to_path_buf)).collect();
+        if dirs.is_empty() { vec![None] } else { dirs }
     };
+    let existing = |list: Vec<PathBuf>| playtime::existing_dirs(list.into_iter().map(Some));
     let platform = game.platform();
     let mut found = Found::default();
     let mut has_dlc = true;
@@ -649,20 +660,20 @@ pub fn find(game: &Game, root: &str, emulators: &Map<String, Value>, app_data: &
             }
         }
         "Wii U" => {
-            let dirs = playtime::cemu_dirs(exe_dir("Wii U"), app_data);
-            wiiu(game, root, &playtime::existing_dirs(playtime::cemu_mlc_dirs(&dirs)), &mut found);
+            let mlc = exe_dirs(&["Wii U"]).into_iter().flat_map(|e| playtime::existing_dirs(playtime::cemu_mlc_dirs(&playtime::cemu_dirs(e, app_data)))).collect();
+            wiiu(game, root, &existing(mlc), &mut found);
         }
         "3DS" => {
-            n3ds(game, &playtime::azahar_dirs(exe_dir("3DS"), app_data), &mut found);
+            n3ds(game, &existing(exe_dirs(&["3DS"]).into_iter().flat_map(|e| playtime::azahar_dirs(e, app_data)).collect()), &mut found);
         }
-        "PS3" => ps3(game, exe_dir("PS3").as_deref(), &mut found),
+        "PS3" => ps3(game, &playtime::existing_dirs(exe_dirs(&["PS3"]).into_iter().chain(playtime::linux_dirs("config", "rpcs3", "net.rpcs3.RPCS3"))), &mut found),
         // The recomp's own version, as Recomp Launcher installed it; DLC is set up in the launcher
         crate::recomp::PLATFORM => {
             found.base = game.get("recomps").and_then(|r| r[0]["version"].as_str()).filter(|v| !v.is_empty()).unwrap_or("1.0").trim_start_matches('v').to_string();
             has_dlc = false;
         }
         "Xbox 360" => {
-            let dirs = [exe_dir("Xbox 360").map(|d| d.join("content")), documents.map(|d| d.join("Xenia").join("content"))];
+            let dirs = exe_dirs(&["Xbox 360"]).into_iter().map(|d| d.map(|d| d.join("content"))).chain([documents.map(|d| d.join("Xenia").join("content"))]);
             x360(game, &playtime::existing_dirs(dirs), &mut found);
             if game.path().is_some_and(|p| x360_id(Path::new(p)).is_none()) {
                 note = "Arcade can't read this file's title ID, so it can't check Xenia for updates or DLC.".into();
@@ -671,10 +682,10 @@ pub fn find(game: &Game, root: &str, emulators: &Map<String, Value>, app_data: &
         _ => {
             let name = game.path().map(|p| file_name(Path::new(p))).unwrap_or_default();
             found.base = name_version(&name).or_else(|| header_version(game)).unwrap_or_else(|| "1.0".into());
-            has_dlc = platform == "Wii";
+            has_dlc = platform == "Wii" || platform == "GameCube / Wii";
             if has_dlc {
-                let exe = exe_dir("Wii").or_else(|| exe_dir("GameCube"));
-                wii_dlc(game, &playtime::dolphin_dirs(exe, app_data, documents), &mut found);
+                let dirs = exe_dirs(&["Wii", "GameCube"]).into_iter().flat_map(|e| playtime::dolphin_dirs(e, app_data, documents)).collect();
+                wii_dlc(game, &existing(dirs), &mut found);
             }
         }
     }
@@ -792,7 +803,8 @@ mod tests {
         let update = cemu.join("mlc01").join("usr").join("title").join("0005000e").join("1010ec00").join("meta");
         fs::create_dir_all(&update).unwrap();
         fs::write(update.join("meta.xml"), r#"<menu><title_version type="unsignedInt" length="4">64</title_version></menu>"#).unwrap();
-        let emulators = Map::from_iter([("Wii U".to_string(), Value::from(cemu.join("Cemu.exe").to_string_lossy().into_owned()))]);
+        // Cemu second on the list: the first one has nothing
+        let emulators = Map::from_iter([("Wii U".to_string(), serde_json::json!([root.join("other").join("x.exe"), cemu.join("Cemu.exe")]))]);
         let a = find(&game("Wii U", &wiiu), &root.to_string_lossy(), &emulators, &root, None);
         assert_eq!(a["version"], "v64");
         let retro = touch(root.join("snes").join("Game (USA) (Rev 1).sfc"));

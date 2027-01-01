@@ -42,6 +42,7 @@ const ambient = (() => {
       const k = Math.max(W / img.width, H / img.height), w = img.width * k, h = img.height * k;
       ctx.filter = 'blur(2px)';
       ctx.drawImage(img, (W - w) / 2 - 2, (H - h) * .35 - 2, w + 4, h + 4);
+      img.close?.();
       return { canvas, colour: strongest(ctx.getImageData(0, 0, W, H).data) };
     }).catch(() => null);
     if (known.size > 60) known.delete(known.keys().next().value);

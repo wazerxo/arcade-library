@@ -83,7 +83,7 @@
       : going ? (run.title ? `${stepName()}: ${run.title}` : 'Starting…') : run.message;
     el('dp-percent').textContent = `${Math.floor(fraction * 100)}%`;
     el('dp-left').textContent = going ? left.replace('About ', '~').replace(' left', '') : '—';
-    el('dp-updated').textContent = n(run.updated.info || run.updated.banners);
+    el('dp-updated').textContent = n(going ? run.updated[run.phase] : Math.max(run.updated.info, run.updated.banners));
     el('dp-failed').textContent = n(count);
     const show = el('dp-show');
     show.classList.toggle('hidden', !count);
@@ -260,6 +260,15 @@
     if (!gone) return;
     store(); draw();
     if (dialog.open) drawList();
+  };
+  // Games that left the library don't need a look any more
+  window.infoGone = () => {
+    const have = new Set(games.map(g => g.title));
+    let gone = false;
+    for (const [k, p] of problems) if (!have.has(p.title)) gone = problems.delete(k);
+    if (!gone) return;
+    store(); draw();
+    if (dialog.open) { fillConsoles(); drawList(); }
   };
   window.addEventListener('beforeunload', store);
   draw();

@@ -103,7 +103,32 @@ fn sorted_entries(dir: &Path) -> Vec<fs::DirEntry> {
     entries
 }
 
+/// Folder links (symlinks, Windows junctions) followed on the way down, by their real path. Links are followed, as
+/// people keep games on another drive that way, except one leading back to a folder it is already inside of.
+#[derive(Default)]
+struct Links(Vec<PathBuf>);
+impl Links {
+    /// Runs `go` for a folder found in `dir`, unless it's a link that would go round in circles.
+    fn enter<T>(&mut self, dir: &Path, entry: &fs::DirEntry, go: impl FnOnce(&mut Links) -> T) -> Option<T> {
+        if !entry.file_type().is_ok_and(|t| t.is_symlink()) {
+            return Some(go(self));
+        }
+        let target = fs::canonicalize(entry.path()).ok()?;
+        let here = fs::canonicalize(dir).ok()?;
+        if here.starts_with(&target) || self.0.contains(&target) {
+            return None;
+        }
+        self.0.push(target);
+        let out = go(self);
+        self.0.pop();
+        Some(out)
+    }
+}
+
 fn walk(dir: &Path, visit: &mut dyn FnMut(&Path)) {
+    walk_in(dir, &mut Links::default(), visit)
+}
+fn walk_in(dir: &Path, links: &mut Links, visit: &mut dyn FnMut(&Path)) {
     for entry in sorted_entries(dir) {
         let name = entry.file_name().to_string_lossy().into_owned();
         if name.starts_with('.') || SKIP_DIR.is_match(&name) {
@@ -111,7 +136,7 @@ fn walk(dir: &Path, visit: &mut dyn FnMut(&Path)) {
         }
         let full = entry.path();
         if full.is_dir() {
-            walk(&full, visit);
+            links.enter(dir, &entry, |links| walk_in(&full, links, visit));
         } else {
             visit(&full);
         }
@@ -355,13 +380,13 @@ fn recomp_game(found: &[Game], r: &recomp::Recomp, title: &str, igdb_of: &HashMa
 fn scan_retro(root: &Path, retroarch: &str) -> Vec<Game> {
     // Folders inside ROM folders that hold an emulator's or frontend's extras, not games
     const EXTRAS: &[&str] = &["images", "samples", "hi", "nvram", "diff", "inp", "memcard", "cfg", "artwork", "snap", "snaps", "cheat", "cheats", "mame2003", "mame2003-plus", "bios", "manuals", "videos", "media", "downloaded_images", "saves", "states"];
-    fn walk_games(dir: &Path, visit: &mut dyn FnMut(&Path)) {
+    fn walk_games(dir: &Path, links: &mut Links, visit: &mut dyn FnMut(&Path)) {
         for entry in sorted_entries(dir) {
             let name = entry.file_name().to_string_lossy().to_lowercase();
             let full = entry.path();
             if full.is_dir() {
                 if !name.starts_with('.') && !EXTRAS.contains(&name.as_str()) {
-                    walk_games(&full, visit);
+                    links.enter(dir, &entry, |links| walk_games(&full, links, visit));
                 }
             } else {
                 visit(&full);
@@ -398,7 +423,7 @@ fn scan_retro(root: &Path, retroarch: &str) -> Vec<Game> {
         }
         // title (lower case) -> (how good a copy, file, title)
         let mut best: HashMap<String, (i32, PathBuf, String)> = HashMap::new();
-        walk_games(&dir, &mut |file| {
+        walk_games(&dir, &mut Links::default(), &mut |file| {
             let ext = ext_of(file);
             if !system.extensions.contains(&ext.as_str()) || (system.arcade && !retro::arcade_game(file)) {
                 return;
@@ -497,6 +522,12 @@ pub fn store_games(db: &Db) -> Value {
         json!({ "name": name, "here": client || !games.is_empty(), "installed": games.len(), "missing": missing })
     });
     json!(list)
+}
+
+/// Whether a scan without a game folder would find anything: store games, recomps, or the consoles the player
+/// added with a folder of their own.
+pub fn finds_without_root(db: &Db, app_data: &Path) -> bool {
+    launchers::consoles(db).iter().any(|c| Path::new(&c.folder).is_dir()) || !stores::find().is_empty() || !recomp::find(Path::new(""), app_data).is_empty()
 }
 
 pub fn scan_roms(st: &AppState, db: &mut Db, accept: Accept) -> Scan {
@@ -702,13 +733,16 @@ fn emulator_paths(db: &Db, game: &Game) -> Vec<String> {
 }
 
 fn path_size(target: &Path) -> std::io::Result<u64> {
+    path_size_in(target, &mut Links::default())
+}
+fn path_size_in(target: &Path, links: &mut Links) -> std::io::Result<u64> {
     let info = fs::metadata(target)?;
     if !info.is_dir() {
         return Ok(info.len());
     }
     let mut total = 0;
     for entry in fs::read_dir(target)?.flatten() {
-        total += path_size(&entry.path()).unwrap_or(0);
+        total += links.enter(target, &entry, |links| path_size_in(&entry.path(), links)).and_then(Result::ok).unwrap_or(0);
     }
     Ok(total)
 }
@@ -762,9 +796,13 @@ fn disk_space(_: &str) -> Option<(u64, u64)> {
     None
 }
 
-pub fn details(db: &Db, title: &str) -> Value {
-    let Some(game) = db.game(title).cloned() else { return Value::Null };
+/// What details() needs of a game. Taken first, so the library isn't locked while its files are measured and read.
+pub fn details_of(db: &Db, title: &str) -> Option<(Game, Vec<String>)> {
+    let game = db.game(title)?.clone();
     let emulators = emulator_paths(db, &game);
+    Some((game, emulators))
+}
+pub fn details(game: &Game, emulators: &[String]) -> Value {
     let mut d = json!({
         "exists": false, "size": null, "isFolder": false, "titleId": null,
         "emulator": emulators.iter().map(|e| emulator_name(e)).collect::<Vec<_>>().join(" or "),
@@ -774,8 +812,8 @@ pub fn details(db: &Db, title: &str) -> Value {
     if let Ok(info) = fs::metadata(path) {
         d["exists"] = true.into();
         d["isFolder"] = info.is_dir().into();
-        d["size"] = game_size(&game).map(Value::from).unwrap_or(Value::Null);
-        d["titleId"] = playtime::game_id(&game).map(Value::from).unwrap_or(Value::Null);
+        d["size"] = game_size(game).map(Value::from).unwrap_or(Value::Null);
+        d["titleId"] = playtime::game_id(game).map(Value::from).unwrap_or(Value::Null);
     }
     d
 }
@@ -810,6 +848,10 @@ fn follow_launcher_playtime(app: AppHandle, st: Arc<AppState>, timer: Timer) {
     }
     // The newest change of any of the files
     let changed_at = move || files.iter().filter_map(|f| fs::metadata(f).and_then(|m| m.modified()).ok()).max();
+    let followed = move |g: &Game| match timer {
+        Timer::RecompLauncher => g.contains_key("recompSeconds"),
+        Timer::Steam => g.platform() == stores::STEAM,
+    };
     std::thread::spawn(move || {
         let mut seen = changed_at();
         loop {
@@ -821,13 +863,12 @@ fn follow_launcher_playtime(app: AppHandle, st: Arc<AppState>, timer: Timer) {
                 }
                 seen = now;
                 let mut db = st.db();
+                let times = |g: &Game| (g.num("emulatorSeconds"), g.num("recompSeconds"), g.str("lastPlayed").to_string());
+                let before: HashMap<String, _> = db.games.iter().filter(|g| followed(g)).map(|g| (g.title().to_string(), times(g))).collect();
                 if import_playtime(&st, &mut db) {
                     st.write(&db);
-                    let followed = |g: &&Game| match timer {
-                        Timer::RecompLauncher => g.contains_key("recompSeconds"),
-                        Timer::Steam => g.platform() == stores::STEAM,
-                    };
-                    for g in db.games.iter().filter(followed) {
+                    // Only the games it changed something for
+                    for g in db.games.iter().filter(|g| followed(g) && before.get(g.title()) != Some(&times(g))) {
                         let _ = app.emit("arcade:playtime", playtime_update(g, &db.recent));
                     }
                 }
@@ -852,10 +893,12 @@ fn playtime_update(g: &Game, recent: &[String]) -> Value {
 
 /// Starts the emulator, then waits for it on its own thread to add the session's playtime.
 pub fn launch(app: &AppHandle, st: &Arc<AppState>, title: &str, choice: Option<&str>) -> Result<Value, String> {
+    // The library stays locked until the game counts as running: update_install waits for it, so an update and a
+    // game can't both start
+    let mut db = st.db();
     if st.updating.load(std::sync::atomic::Ordering::SeqCst) {
         return Err("Arcade is installing an update and will restart in a moment. Start the game after that.".into());
     }
-    let mut db = st.db();
     let game = db.game(title).ok_or("Game not found in library.")?;
     let platform = game.platform().to_string();
     // A Steam or Epic game starts through its store, which also times it (Steam's playtime is read back)
@@ -921,9 +964,12 @@ pub fn launch(app: &AppHandle, st: &Arc<AppState>, title: &str, choice: Option<&
         if all.is_empty() {
             return Err(format!("No emulator is set for {platform} yet. Add one in Settings › Consoles and emulators."));
         }
-        let at = all.iter().position(|l| Some(l.id.as_str()) == choice).unwrap_or(0);
+        let at = match choice.filter(|c| !c.is_empty()) {
+            Some(c) => all.iter().position(|l| l.id == c).ok_or_else(|| format!("The emulator chosen for {platform} isn't on the list any more. Press Play again."))?,
+            None => 0,
+        };
         let emulator = all.swap_remove(at);
-        if !Path::new(&emulator.exe).exists() {
+        if !Path::new(&emulator.exe).is_file() {
             return Err(format!("{} could not be found:\n{}\nChoose where it is now in Settings › Consoles and emulators.", emulator_name(&emulator.exe), emulator.exe));
         }
         // A PS3 disc folder boots from its EBOOT.BIN
@@ -948,8 +994,8 @@ pub fn launch(app: &AppHandle, st: &Arc<AppState>, title: &str, choice: Option<&
     }
     db.bump_recent(title);
     st.write(&db);
-    drop(db);
     st.running.lock().unwrap_or_else(|e| e.into_inner()).insert(pid);
+    drop(db);
 
     let (app, st, title, emulator) = (app.clone(), st.clone(), title.to_string(), emulator_name(&executable));
     std::thread::spawn(move || {
@@ -1033,7 +1079,7 @@ fn disc_files(list: &Path, out: &mut Vec<PathBuf>) {
             line
         } else {
             // FILE "Game (Track 1).bin" BINARY
-            let Some(rest) = line.get(..5).filter(|f| f[..4].eq_ignore_ascii_case("FILE") && f[4..].trim().is_empty()).map(|_| line[5..].trim()) else { continue };
+            let Some(rest) = line.split_once(char::is_whitespace).filter(|(word, _)| word.eq_ignore_ascii_case("FILE")).map(|(_, rest)| rest.trim()) else { continue };
             if let Some(q) = rest.strip_prefix('"') { q.split('"').next().unwrap_or("") } else { rest.split_whitespace().next().unwrap_or("") }
         };
         let found = dir.join(file);
@@ -1319,5 +1365,66 @@ mod tests {
                 "Mario Kart Wii (Wii 2)"
             ]
         );
+    }
+
+    fn folder(name: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!("arcade-library-{}-{name}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        fs::canonicalize(dir).unwrap()
+    }
+
+    #[test]
+    fn cue_with_accents_at_the_start_of_a_line() {
+        let dir = folder("cue");
+        fs::write(dir.join("Été (Track 1).bin"), "x").unwrap();
+        fs::write(dir.join("a.cue"), "abcé\né★\nREM é\nfile \"Été (Track 1).bin\" BINARY\n  TRACK 01 MODE1/2352\n").unwrap();
+        let mut out = Vec::new();
+        disc_files(&dir.join("a.cue"), &mut out);
+        assert_eq!(out, [dir.join("Été (Track 1).bin")]);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn folder_links_in_a_circle_end() {
+        let dir = folder("links");
+        let (a, b) = (dir.join("a"), dir.join("b"));
+        fs::create_dir_all(&a).unwrap();
+        fs::create_dir_all(&b).unwrap();
+        fs::write(a.join("one.iso"), "1").unwrap();
+        fs::write(b.join("two.iso"), "22").unwrap();
+        let link = |at: PathBuf, to: &Path| {
+            #[cfg(windows)]
+            let made = Command::new("cmd").args(["/c", "mklink", "/J"]).arg(at).arg(to.to_string_lossy().trim_start_matches(r"\\?\")).output().unwrap().status.success();
+            #[cfg(not(windows))]
+            let made = std::os::unix::fs::symlink(to, at).is_ok();
+            assert!(made);
+        };
+        link(a.join("up"), &dir); // back to the folder it is in
+        link(a.join("to b"), &b); // two that lead to each other
+        link(b.join("to a"), &a);
+        let mut names = Vec::new();
+        walk(&a, &mut |f| names.push(f.file_name().unwrap().to_string_lossy().into_owned()));
+        // The linked folder's own games are found
+        assert!(names.contains(&"one.iso".to_string()) && names.contains(&"two.iso".to_string()) && names.len() < 10, "{names:?}");
+        assert!(path_size(&a).unwrap() < 20);
+        // Only the links themselves are removed, before their folders
+        for l in [a.join("up"), a.join("to b"), b.join("to a")] {
+            let _ = if cfg!(windows) { fs::remove_dir(&l) } else { fs::remove_file(&l) };
+        }
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn consoles_with_their_own_folder_need_no_game_folder() {
+        let dir = folder("own");
+        fs::write(dir.join("Zed (USA).iso"), "x").unwrap();
+        fs::write(dir.join("readme.txt"), "x").unwrap();
+        let db = Db::from_value(json!({ "pathsChecked": true, "settings": { "consoles": [{ "name": "PSP", "folder": dir.to_string_lossy(), "extensions": ["iso"] }] } }));
+        assert!(finds_without_root(&db, Path::new("/nowhere")));
+        let mut found = Vec::new();
+        scan_added(&db, Path::new(""), &mut found);
+        assert_eq!(found.iter().map(|g| (g.title(), g.platform())).collect::<Vec<_>>(), [("Zed", "PSP")]);
+        let _ = fs::remove_dir_all(&dir);
     }
 }

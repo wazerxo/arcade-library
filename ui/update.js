@@ -65,6 +65,8 @@
     if (u) u.onclick = () => { notesDialog.close(); install(); };
     if (!notesDialog.open) notesDialog.showModal();
   }
+  // Never over a game starting, Big Picture or another window: it waits until they are closed
+  const whenFree = fn => document.querySelector('dialog[open]') || document.body.classList.contains('bp-on') || window.bootScreen?.active() ? setTimeout(whenFree, 2000, fn) : fn();
   $u('notes-close').onclick = () => notesDialog.close();
   // After an update: the notes kept before installing, shown once on the new version
   window.arcade.appVersion().then(v => {
@@ -72,7 +74,7 @@
     try { kept = JSON.parse(localStorage.getItem('arcade.updateNotes')); } catch {}
     if (!kept) return;
     localStorage.removeItem('arcade.updateNotes');
-    if (kept.version === v) setTimeout(() => showNotes(v, kept.notes, true), 1500);
+    if (kept.version === v) setTimeout(whenFree, 1500, () => showNotes(v, kept.notes, true));
   }).catch(() => {});
 
   window.arcade.appVersion().then(v => { $u('update-version').textContent = `You have Arcade ${v}.`; }).catch(() => {});
@@ -93,7 +95,7 @@
       if (installing) return; // Update now was pressed while this check was on its way
       // A version the player skipped stays quiet on startup; checking by hand still offers it
       if (info && !byHand && info.version === skipped()) return;
-      if (info && !byHand) { show(info); if (!notesDialog.open) showNotes(info.version, info.notes, false); return; }
+      if (info && !byHand) { show(info); whenFree(() => { if (!installing) showNotes(info.version, info.notes, false); }); return; }
       if (info) { show(info); if (byHand) $u('update-status').textContent = `Arcade ${info.version} is available. Use the banner at the top to install it.`; }
       else if (byHand) $u('update-status').textContent = 'You have the newest version.';
     } catch (error) {

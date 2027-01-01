@@ -28,7 +28,7 @@
     spin.finished.then(() => { if (picked !== mine || !dialog.open) return; strip.classList.add('landed'); result.classList.add('shown'); ambient.game(mine); el('lucky-play').focus(); }).catch(() => {});
   }
   const close = () => dialog.close();
-  dialog.addEventListener('close', () => { spin?.cancel(); strip.innerHTML = ''; if (currentPage === 'library') stageAmbient(); });
+  dialog.addEventListener('close', () => { spin?.cancel(); strip.innerHTML = ''; ambient.game(currentPage === 'game' ? byTitle().get(currentGame) : stageGame() || null); });
   dialog.addEventListener('click', e => { if (e.target === dialog) close(); });
   el('lucky-button').onclick = go;
   el('lucky-again').onclick = go;

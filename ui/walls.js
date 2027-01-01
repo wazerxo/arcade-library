@@ -66,21 +66,24 @@
   }
 
   const show = (el, url, fade) => { if (!url) return; el.style.backgroundImage = `url("${url}")`; if (!fade) el.style.transition = 'none'; el.classList.add('on'); };
-  const items = new WeakMap();
+  const items = new WeakMap(); // element -> { list, key, at }: the wall it should have, and when it got the one it shows
   const seen = new IntersectionObserver(list => {
-    for (const e of list) if (e.isIntersecting) { seen.unobserve(e.target); wall(items.get(e.target)).ready.then(url => show(e.target, url, true)); }
+    for (const e of list) if (e.isIntersecting) { seen.unobserve(e.target); const it = items.get(e.target); wall(it.list).ready.then(url => { if (items.get(e.target) !== it) return; it.at = performance.now(); show(e.target, url, true); }); }
   }, { rootMargin: '300px 700px' });
   window.walls = {
     wall,
     // Gives every [data-wall] in the box its console's wall
     fill(box, picturesOf) {
-      box.querySelectorAll('[data-wall]:not(.on)').forEach(el => {
-        const list = picturesOf(el.dataset.wall), key = wallKey(list);
-        items.set(el, list);
-        const have = made.get(key);
-        have?.url ? show(el, have.url, false) : seen.observe(el);
+      box.querySelectorAll('[data-wall]').forEach(el => {
+        const list = picturesOf(el.dataset.wall), key = wallKey(list), was = items.get(el), have = made.get(key);
+        if (was?.key === key) return;
+        // New covers (game info being downloaded): a wall that is up is drawn again at most every 20 seconds
+        if (!have?.url && el.classList.contains('on') && performance.now() - was.at < 20000) { again ||= setTimeout(() => { again = 0; if (box.isConnected) window.walls.fill(box, picturesOf); }, 20000); return; }
+        items.set(el, { list, key, at: performance.now() });
+        have?.url ? show(el, have.url, el.classList.contains('on')) : (seen.unobserve(el), seen.observe(el));
       });
     },
   };
+  let again = 0;
   const wallKey = list => `840|560|112|${(list || []).map(x => x.src || x.text).join('|')}`;
 })();
