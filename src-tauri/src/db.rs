@@ -4,7 +4,8 @@ use serde_json::{json, Map, Value};
 
 pub type Game = Map<String, Value>;
 
-/// Every emulator Arcade knows, with no path: each PC chooses its own in Settings.
+/// The one path per console kept before 3.1. launchers.rs turns them into the player's list of emulators; only
+/// Recomp Launcher's path is still set here.
 pub fn default_emulators() -> Map<String, Value> {
     [
         "3DS", "GameCube", "Wii", "Wii U", "Switch", "Switch 2 · Fritchii", "Switch 2 · Lichii", "DS", "PS2", "PS3",
@@ -172,6 +173,7 @@ impl Db {
         settings.insert("emulators".into(), Value::Object(emulators));
         let mut db = Db { games, favorites, recent, collections, settings, extra: o };
         db.clean_up_after_1_0_0(|p| std::path::Path::new(p).exists());
+        crate::launchers::from_old_settings(&mut db.settings);
         db
     }
 

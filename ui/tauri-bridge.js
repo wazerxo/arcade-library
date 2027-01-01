@@ -15,12 +15,14 @@ document.querySelectorAll('[data-trash]').forEach((e) => { e.textContent = windo
       getInitialData: () => initial,
       scan: () => invoke('scan'),
       scanAdd: (add, skip) => invoke('scan_add', { add, skip }),
+      storeGames: () => invoke('store_games'),
       scanChoices: () => invoke('scan_choices'),
       launch: (title, emulator) => invoke('launch', { title, emulator: emulator ?? null }),
       getSettings: () => invoke('get_settings'),
       pathsExist: paths => invoke('paths_exist', { paths }),
       saveSettings: settings => invoke('save_settings', { settings }),
       browseExecutable: () => invoke('browse_executable'),
+      browseCore: () => invoke('browse_core'),
       browseFolder: () => invoke('browse_folder'),
       onPlaytime: on('arcade:playtime'),
       saveLibrary: data => { if (initial) invoke('save_library', { data }).catch(console.error); }, // never overwrite a library that failed to load
@@ -64,8 +66,8 @@ document.querySelectorAll('[data-trash]').forEach((e) => { e.textContent = windo
     addEventListener('keydown', e => { if (e.key === 'F11') { e.preventDefault(); invoke('toggle_fullscreen').catch(console.error); } });
     document.addEventListener('contextmenu', e => { if (!e.target.closest?.('input, textarea')) e.preventDefault(); });
   }
-  // ambient.js, consoles.js, stats.js, walls.js, consoles-art.js and home.js (used by app.js), app.js, then inspect.js, which builds on it.
-  for (const src of ['ambient.js', 'consoles.js', 'stats.js', 'walls.js', 'consoles-art.js', 'home.js', 'app.js', 'downloads.js', 'picker.js', 'storage.js', 'inspect.js', 'bigpicture.js', 'boot.js', 'selects.js', 'lucky.js', 'update.js']) {
+  // ambient.js, consoles.js, stats.js, walls.js, consoles-art.js, home.js and emulators.js (used by app.js), app.js, then inspect.js, which builds on it.
+  for (const src of ['ambient.js', 'consoles.js', 'stats.js', 'walls.js', 'consoles-art.js', 'home.js', 'emulators.js', 'app.js', 'downloads.js', 'picker.js', 'stores.js', 'storage.js', 'inspect.js', 'bigpicture.js', 'boot.js', 'selects.js', 'lucky.js', 'update.js']) {
     const script = document.createElement('script');
     script.src = src;
     script.async = false;

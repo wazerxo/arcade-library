@@ -627,7 +627,8 @@ fn wii_dlc(game: &Game, dolphin: &[PathBuf], found: &mut Found) {
 /// the library isn't locked while folders are read.
 pub fn find(game: &Game, root: &str, emulators: &Map<String, Value>, app_data: &Path, documents: Option<&Path>) -> Value {
     let exe_dir = |key: &str| -> Option<PathBuf> {
-        let exe = emulators.get(key)?.as_str().filter(|s| !s.is_empty())?;
+        // The console's first emulator
+        let exe = crate::launchers::paths(emulators, key).into_iter().next()?;
         Path::new(exe).parent().map(Path::to_path_buf)
     };
     let platform = game.platform();
@@ -636,8 +637,7 @@ pub fn find(game: &Game, root: &str, emulators: &Map<String, Value>, app_data: &
     let mut note = String::new();
     match platform {
         "Switch" | "Switch 2" => {
-            let keys: &[&str] = if platform == "Switch" { &["Switch"] } else { &["Switch 2 · Fritchii", "Switch 2 · Lichii"] };
-            let exes: Vec<&str> = keys.iter().filter_map(|k| emulators.get(*k)?.as_str()).filter(|e| !e.is_empty()).collect();
+            let exes = crate::launchers::paths(emulators, platform);
             let emulator = exes.first().map(|e| crate::library::emulator_name(e)).filter(|n| !n.is_empty()).unwrap_or_else(|| "your emulator".into());
             let data: Vec<SwitchData> = exes.iter().filter_map(|e| switch_data(Path::new(e), app_data)).collect();
             switch(game, root, &emulator, &data, &mut found);
@@ -687,7 +687,7 @@ pub fn find(game: &Game, root: &str, emulators: &Map<String, Value>, app_data: &
 
 /// find() for a game in the library, by title.
 pub fn for_title(db: &Db, title: &str) -> Option<(Game, String, Map<String, Value>)> {
-    Some((db.game(title)?.clone(), db.rom_root(), db.emulators()))
+    Some((db.game(title)?.clone(), db.rom_root(), crate::launchers::by_console(db)))
 }
 
 #[cfg(test)]

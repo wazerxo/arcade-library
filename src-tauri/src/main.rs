@@ -9,6 +9,7 @@ mod controller;
 mod db;
 mod discs;
 mod igdb;
+mod launchers;
 mod library;
 mod manuals;
 mod media;
@@ -241,6 +242,12 @@ async fn scan_add(st: St<'_>, add: Vec<String>, skip: Vec<String>) -> Res<Value>
     .await
 }
 
+/// The Steam and Epic games on this PC (Settings, and the home page's offer to add them).
+#[tauri::command]
+async fn store_games(st: St<'_>) -> Res<Value> {
+    blocking(&st, |st| library::store_games(&st.db())).await
+}
+
 /// Every game in the ROM folders that isn't in the library, skipped ones included, to pick from by hand.
 #[tauri::command]
 async fn scan_choices(st: St<'_>) -> Res<Value> {
@@ -283,11 +290,23 @@ async fn browse_executable(window: tauri::WebviewWindow) -> Res<String> {
     let dialog = window.dialog().file().set_parent(&window).set_title("Choose emulator executable");
     // Linux programs (AppImages, binaries) have no one extension to filter on.
     #[cfg(windows)]
-    let dialog = dialog.add_filter("Windows applications", &["exe"]);
+    let dialog = dialog.add_filter("Programs", &["exe", "bat", "cmd"]);
     dialog
         .pick_file(move |picked| {
             let _ = tx.send(picked);
         });
+    let picked = rx.await.ok().flatten().and_then(|p| p.into_path().ok());
+    Ok(picked.map(|p| p.display().to_string()).unwrap_or_default())
+}
+
+/// A RetroArch core (.dll, or .so on Linux).
+#[tauri::command]
+async fn browse_core(window: tauri::WebviewWindow) -> Res<String> {
+    use tauri_plugin_dialog::DialogExt;
+    let (tx, rx) = tokio::sync::oneshot::channel();
+    window.dialog().file().set_parent(&window).set_title("Choose the RetroArch core").add_filter("RetroArch cores", &[std::env::consts::DLL_EXTENSION]).pick_file(move |picked| {
+        let _ = tx.send(picked);
+    });
     let picked = rx.await.ok().flatten().and_then(|p| p.into_path().ok());
     Ok(picked.map(|p| p.display().to_string()).unwrap_or_default())
 }
@@ -827,10 +846,12 @@ fn main() {
             initial_data,
             scan_add,
             scan_choices,
+            store_games,
             scan,
             get_settings,
             save_settings,
             browse_executable,
+            browse_core,
             browse_folder,
             save_library,
             game_details,

@@ -103,7 +103,7 @@
     $b('boot-console').classList.toggle('long', look.name.length > 9); // "PlayStation 2" needs a smaller size to fit
     $b('boot-title').textContent = g.info?.name || title;
     // The emulator's own name ("Azahar"), from the game's details; the launch itself only answers with the console.
-    let emu = emulator || gameDetails[title]?.emulator;
+    let emu = playChoices(g).find(c => c.value === emulator)?.name || gameDetails[title]?.emulator;
     $b('boot-status').textContent = emu ? `Starting in ${emu}` : 'Starting…';
     $b('boot-status').classList.remove('error');
     $b('boot-bar').style.transition = 'none';
@@ -141,7 +141,7 @@
     }
   }
 
-  // Arcade's launches all go through launchWithEmulator (Play buttons, the right-click menu, Switch 2's emulator choice).
+  // Arcade's launches all go through launchWithEmulator (Play buttons, the right-click menu, the choice between emulators).
   const realLaunch = launchWithEmulator;
   launchWithEmulator = boot;
   el.addEventListener('click', stop);

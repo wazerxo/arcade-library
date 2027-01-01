@@ -1,7 +1,7 @@
 // Scanning the ROM folders, launching games and timing how long they run.
 use crate::db::{iso, iso_now, Db, Game, GameExt};
 use crate::playtime::{self, ext_of};
-use crate::{recomp, retro, stores};
+use crate::{launchers, recomp, retro, stores};
 use crate::text::re;
 use crate::AppState;
 use serde_json::{json, Map, Value};
@@ -248,7 +248,8 @@ fn find_games(db: &Db, app_data: &Path) -> Vec<Game> {
             found.push(new_game(title, platform, file));
         });
     }
-    found.extend(scan_retro(&root, &db.emulator("RetroArch")));
+    found.extend(scan_retro(&root, &launchers::retroarch(db)));
+    scan_added(db, &root, &mut found);
     // Games installed through Steam and the Epic Games Store
     found.extend(stores::find());
     // Skip games removed from the library with their files kept.
@@ -257,6 +258,35 @@ fn find_games(db: &Db, app_data: &Path) -> Vec<Game> {
     attach_recomps(&mut found, recomp::find(&root, app_data), db);
     found.retain(|g| g.path().is_none_or(|p| !removed.contains(&path_key(p))));
     found
+}
+
+/// The consoles the player added (launchers.rs): every file of the chosen kinds in the console's folder, which
+/// is the one picked for it, else the subfolder of the ROM folder with its name.
+fn scan_added(db: &Db, root: &Path, found: &mut Vec<Game>) {
+    let mut have: HashSet<String> = found.iter().filter_map(|g| g.path().map(path_key)).collect();
+    for console in launchers::consoles(db) {
+        let base = match Path::new(&console.folder) {
+            p if p.is_absolute() => p.to_path_buf(),
+            _ if root.as_os_str().is_empty() => continue,
+            p if p.as_os_str().is_empty() => root.join(&console.name),
+            p => root.join(p),
+        };
+        if !base.is_dir() {
+            continue;
+        }
+        walk(&base, &mut |file| {
+            let ext = ext_of(file);
+            // A .bin with a .cue beside it is a track of that disc
+            if !console.extensions.contains(&ext) || (ext == ".bin" && file.with_extension("cue").exists()) {
+                return;
+            }
+            let title = clean_title(file);
+            if title.is_empty() || SKIP_TITLE.is_match(&title) || !have.insert(path_key(&file.to_string_lossy())) {
+                return;
+            }
+            found.push(new_game(title, &console.name, file));
+        });
+    }
 }
 
 /// Recomps (see recomp.rs). One whose game is in the library joins that game, so it's one game played with an
@@ -452,6 +482,23 @@ pub fn not_in_library(db: &Db, app_data: &Path) -> Vec<Game> {
     find_games(db, app_data).into_iter().filter(|g| g.path().is_some_and(|p| !have.contains(&path_key(p)))).collect()
 }
 
+/// Steam and Epic Games: whether each is on this PC, how many of its installed games Arcade sees, and those not
+/// in the library yet. `new` are the ones never turned down: not skipped in a scan, not removed.
+pub fn store_games(db: &Db) -> Value {
+    let have: HashSet<String> = db.games.iter().filter_map(|g| g.path().map(path_key)).collect();
+    let (skipped, removed) = (skipped_paths(db), removed_paths(db).into_iter().collect::<HashSet<String>>());
+    let found = stores::find();
+    let list = [stores::STEAM, stores::EPIC].map(|name| {
+        let games: Vec<&Game> = found.iter().filter(|g| g.platform() == name).collect();
+        let key = |g: &Game| g.path().map(path_key).unwrap_or_default();
+        let brief = |g: &&Game| json!({ "title": g.title(), "platform": g.platform(), "path": g.path(), "new": !skipped.contains(&key(g)) });
+        let missing: Vec<Value> = games.iter().filter(|g| !have.contains(&key(g)) && !removed.contains(&key(g))).map(brief).collect();
+        let client = stores::client(name).is_some_and(|c| Path::new(&c).is_file());
+        json!({ "name": name, "here": client || !games.is_empty(), "installed": games.len(), "missing": missing })
+    });
+    json!(list)
+}
+
 pub fn scan_roms(st: &AppState, db: &mut Db, accept: Accept) -> Scan {
     let found = find_games(db, &st.app_data);
     // Keep what was saved about games that were already in the library.
@@ -595,7 +642,7 @@ fn unique_titles(games: &mut [Game], added: &HashSet<usize>) {
 
 /// Pulls in the playtime each emulator records itself, and adds games played there to Recent.
 pub fn import_playtime(st: &AppState, db: &mut Db) -> bool {
-    let emulators = db.emulators();
+    let emulators = launchers::by_console(db);
     let changed = playtime::apply(&mut db.games, &st.app_data, st.documents.as_deref(), &emulators);
     let cleared = db.recent_cleared_at();
     let mut last: HashMap<&str, &str> = HashMap::new();
@@ -651,12 +698,7 @@ fn emulator_paths(db: &Db, game: &Game) -> Vec<String> {
     if stores::is_store(game.platform()) {
         return stores::client(game.platform()).into_iter().collect();
     }
-    let keys: Vec<&str> = match game.platform() {
-        "Switch 2" => vec!["Switch 2 · Fritchii", "Switch 2 · Lichii"],
-        p if retro::by_platform(p).is_some() => vec!["RetroArch"],
-        p => vec![p],
-    };
-    keys.into_iter().map(|k| db.emulator(k)).filter(|p| !p.is_empty()).collect()
+    launchers::paths_for(db, game)
 }
 
 fn path_size(target: &Path) -> std::io::Result<u64> {
@@ -874,39 +916,21 @@ pub fn launch(app: &AppHandle, st: &Arc<AppState>, title: &str, choice: Option<&
         env = d.env;
         (d.program.to_string_lossy().into_owned(), d.args, recomp::PLATFORM.to_string())
     } else {
-        let key = match platform.as_str() {
-            "Switch 2" if choice == Some("Lichii") => "Switch 2 · Lichii".to_string(),
-            "Switch 2" => "Switch 2 · Fritchii".to_string(),
-            p => p.to_string(),
-        };
-        // RetroArch consoles all run in RetroArch, each with its own core
-        let system = retro::by_platform(&platform);
-        let key = if system.is_some() { "RetroArch".to_string() } else { key };
-        let executable = db.emulator(&key);
-        if executable.is_empty() || !Path::new(&executable).exists() {
-            return Err(format!("Set a valid {key} executable in Settings first."));
+        // The emulator chosen for this launch, else the console's first
+        let mut all = launchers::for_console(&db, &platform);
+        if all.is_empty() {
+            return Err(format!("No emulator is set for {platform} yet. Add one in Settings › Consoles and emulators."));
         }
-        let args = match platform.as_str() {
-            "Wii U" => vec!["-g".to_string(), path.clone()],
-            // -batch: PCSX2 closes with the game, so the session ends when the player stops playing
-            "PS2" => vec!["-batch".to_string(), "--".to_string(), path.clone()],
-            // --no-gui: RPCS3 boots straight into the game and closes with it. A disc folder boots from its EBOOT.BIN.
-            "PS3" => vec!["--no-gui".to_string(), ps3_eboot(Path::new(&path)).map(|e| e.to_string_lossy().into_owned()).unwrap_or_else(|| path.clone())],
-            "Xbox" => vec!["-dvd_path".to_string(), path.clone()],
-            _ if system.is_some() => {
-                let core = retro::core_path(&executable, &platform, &db.emulator(&format!("RetroArch core · {platform}")))?;
-                vec!["-L".to_string(), core, path.clone()]
-            }
-            "RetroArch" => {
-                let core = db.emulator("RetroArch core");
-                if core.is_empty() || !Path::new(&core).exists() {
-                    return Err("Choose a RetroArch core DLL in Settings before launching this game.".into());
-                }
-                vec!["-L".to_string(), core, path.clone()]
-            }
-            _ => vec![path.clone()],
-        };
-        (executable, args, key)
+        let at = all.iter().position(|l| Some(l.id.as_str()) == choice).unwrap_or(0);
+        let emulator = all.swap_remove(at);
+        if !Path::new(&emulator.exe).exists() {
+            return Err(format!("{} could not be found:\n{}\nChoose where it is now in Settings › Consoles and emulators.", emulator_name(&emulator.exe), emulator.exe));
+        }
+        // A PS3 disc folder boots from its EBOOT.BIN
+        let eboot = (platform == "PS3").then(|| ps3_eboot(Path::new(&path))).flatten().map(|e| e.to_string_lossy().into_owned());
+        let args = launchers::command(&emulator, &platform, eboot.as_deref().unwrap_or(&path), |key| db.emulator(key))?;
+        let name = emulator_name(&emulator.exe);
+        (emulator.exe, args, name)
     };
     let mut command = Command::new(&executable);
     command.args(&args).envs(env).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());

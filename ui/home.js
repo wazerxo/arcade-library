@@ -14,6 +14,9 @@ const SYSTEMS = {
   'PS2': [2000, 'Sony'], 'Game Boy Advance': [2001, 'Nintendo'], 'GameCube': [2001, 'Nintendo'], 'GameCube / Wii': [2001, 'Nintendo'], 'Pokémon Mini': [2001, 'Nintendo'], 'Xbox': [2001, 'Microsoft'],
   'Atomiswave': [2003, 'Sammy'], 'DS': [2004, 'Nintendo'], 'Xbox 360': [2005, 'Microsoft'], 'Wii': [2006, 'Nintendo'], 'PS3': [2006, 'Sony'], 'Uzebox': [2008, 'Uzebox'],
   '3DS': [2011, 'Nintendo'], 'Wii U': [2012, 'Nintendo'], 'Switch': [2017, 'Nintendo'], 'TIC-80': [2017, 'TIC-80'], 'Switch 2': [2025, 'Nintendo'],
+  // Consoles the player can add (emulators.js)
+  'ZX Spectrum': [1982, 'Sinclair'], 'MSX': [1983, 'ASCII'], 'PC Engine CD': [1988, 'NEC'], 'CD-i': [1990, 'Philips'], 'Sega CD': [1991, 'Sega'], '3DO': [1993, 'Panasonic'],
+  'Neo Geo CD': [1994, 'SNK'], 'Saturn': [1994, 'Sega'], 'Dreamcast': [1998, 'Sega'], 'PSP': [2004, 'Sony'], 'PICO-8': [2015, 'Lexaloffle'],
 };
 const MAKER_HUES = { Nintendo: 24, Sega: 252, Atari: 52, Sony: 278, Microsoft: 145, SNK: 88, NEC: 350, Bandai: 195, Commodore: 225, Arcade: 320, Sammy: 300, Coleco: 210, Mattel: 40, GCE: 170, Amstrad: 130 };
 const makerHue = platform => MAKER_HUES[SYSTEMS[platform]?.[1]] ?? 235;
@@ -112,7 +115,7 @@ const CONSOLE_COLOURS = {
   'Genesis': '#3b66d0', 'Master System': '#d63c3c', 'Game Gear': '#2ca2aa', 'Sega 32X': '#e0a322', 'SG-1000': '#5a9ae6', 'Naomi': '#4a88ee', 'Naomi 2': '#f08a30', 'Atomiswave': '#38bccc', 'Arcade': '#e8a424',
   'PC Engine': '#e26c3c', 'Neo Geo': '#d2a232', 'Neo Geo Pocket': '#8ca4c8', 'Neo Geo Pocket Color': '#3e84d6', 'WonderSwan': '#c9a85a', 'WonderSwan Color': '#565ca6',
   'Atari 2600': '#cc6420', 'Atari 5200': '#3f80c8', 'Atari 7800': '#8c93a4', 'Atari Jaguar': '#c4202a', 'Atari Lynx': '#e8942e', 'Atari ST': '#5ca270', 'Amiga': '#da4e3e', 'Commodore 64': '#6262cc', 'Amstrad CPC': '#3ea660',
-  'ColecoVision': '#3f9fd6', 'Channel F': '#d8aa30', 'Intellivision': '#33826f', 'Vectrex': '#2f80c0', 'Mega Duck': '#4ea6dc', 'Supervision': '#e0b236', 'TIC-80': '#6cc49c', 'Uzebox': '#bcb43e', 'Recomp': '#dc7430', 'Steam': '#2a6eae', 'Epic Games': '#6a6e7a',
+  'ColecoVision': '#3f9fd6', 'Channel F': '#d8aa30', 'Intellivision': '#33826f', 'Vectrex': '#2f80c0', 'Mega Duck': '#4ea6dc', 'Supervision': '#e0b236', 'TIC-80': '#6cc49c', 'Uzebox': '#bcb43e', 'PSP': '#5a6478', 'Dreamcast': '#e0702a', 'Saturn': '#4a62b8', 'Sega CD': '#2f6fb0', 'PC Engine CD': '#d85a3a', 'Neo Geo CD': '#c8963a', '3DO': '#a8862e', 'CD-i': '#4a8a9a', 'MSX': '#3a6cc0', 'ZX Spectrum': '#c23a3a', 'PICO-8': '#e04a78', 'Recomp': '#dc7430', 'Steam': '#2a6eae', 'Epic Games': '#6a6e7a',
 };
 const consolePicture = p => p === 'GameCube / Wii' ? 'gamecube' : CONSOLE_COLOURS[p] ? p.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, '-') : '';
 // Pinned consoles stand first, in the order they were pinned (kept on this PC); Big Picture puts them first too

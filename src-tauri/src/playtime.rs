@@ -378,30 +378,41 @@ pub fn cemu_mlc_dirs(dirs: &[PathBuf]) -> Vec<Option<PathBuf>> {
 /// playtime wins: Fritchii and Lichii start from a copy of Eden's data, so adding them up
 /// would count the copied hours twice.
 pub fn collect(app_data: &Path, documents: Option<&Path>, emulators: &Map<String, Value>) -> HashMap<&'static str, Records> {
-    let exe_dir = |key: &str| -> Option<PathBuf> {
-        let exe = emulators.get(key)?.as_str().filter(|s| !s.is_empty())?;
-        Path::new(exe).parent().map(Path::to_path_buf)
+    // The folders of a console's emulators: one None when it has none, as the usual per-user folders still count
+    let exe_dirs = |keys: &[&str]| -> Vec<Option<PathBuf>> {
+        let mut dirs: Vec<Option<PathBuf>> = Vec::new();
+        for exe in keys.iter().flat_map(|k| crate::launchers::paths(emulators, k)) {
+            let dir = Path::new(exe).parent().map(Path::to_path_buf);
+            if dir.is_some() && !dirs.contains(&dir) {
+                dirs.push(dir);
+            }
+        }
+        if dirs.is_empty() { vec![None] } else { dirs }
+    };
+    // Folders looked at once, however many emulators lead to them
+    let unique = |list: Vec<PathBuf>| {
+        let mut seen = std::collections::HashSet::new();
+        list.into_iter().filter(|d| seen.insert(d.clone())).collect::<Vec<_>>()
     };
     let mut sources: Vec<(&[&'static str], Records)> = Vec::new();
 
-    for dir in azahar_dirs(exe_dir("3DS"), app_data) {
+    for dir in unique(exe_dirs(&["3DS"]).into_iter().flat_map(|e| azahar_dirs(e, app_data)).collect()) {
         sources.push((&["3DS"], read_id_second_pairs(&dir.join("sysdata").join("play_time.bin"))));
     }
-    let dolphin_exe = exe_dir("GameCube").or_else(|| exe_dir("Wii"));
-    for dir in dolphin_dirs(dolphin_exe, app_data, documents) {
+    for dir in unique(exe_dirs(&["GameCube", "Wii"]).into_iter().flat_map(|e| dolphin_dirs(e, app_data, documents)).collect()) {
         sources.push((&["GameCube", "Wii"], read_dolphin(&dir.join("Config").join("TimePlayed.ini"))));
     }
     // Linux Dolphin keeps TimePlayed.ini straight in ~/.config/dolphin-emu
     for dir in existing_dirs(linux_dirs("config", "dolphin-emu", "org.DolphinEmu.dolphin-emu")) {
         sources.push((&["GameCube", "Wii"], read_dolphin(&dir.join("TimePlayed.ini"))));
     }
-    for mlc in existing_dirs(cemu_mlc_dirs(&cemu_dirs(exe_dir("Wii U"), app_data))) {
+    for mlc in unique(exe_dirs(&["Wii U"]).into_iter().flat_map(|e| existing_dirs(cemu_mlc_dirs(&cemu_dirs(e, app_data)))).collect()) {
         let file = ["usr", "save", "system", "pdm", "80000001", "PlayStats.dat"].iter().fold(mlc, |p, s| p.join(s));
         sources.push((&["Wii U"], read_cemu(&file)));
     }
-    let switch = ["Switch", "Switch 2 · Fritchii", "Switch 2 · Lichii"]
-        .map(|k| exe_dir(k).map(|d| d.join("user")))
+    let switch = exe_dirs(&["Switch", "Switch 2"])
         .into_iter()
+        .map(|d| d.map(|d| d.join("user")))
         .chain(["eden", "fritchii", "lichii", "yuzu", "sudachi", "citron"].map(|n| Some(app_data.join(n))));
     for dir in existing_dirs(switch) {
         let mut records = Records::new();
@@ -425,8 +436,10 @@ pub fn collect(app_data: &Path, documents: Option<&Path>, emulators: &Map<String
         sources.push((&["Switch", "Switch 2"], records));
     }
     // Ryujinx: portable folder beside the program, else its AppData or ~/.config folder
-    let ryujinx = [exe_dir("Switch").map(|d| d.join("portable")), Some(app_data.join("Ryujinx"))]
+    let ryujinx = exe_dirs(&["Switch"])
         .into_iter()
+        .map(|d| d.map(|d| d.join("portable")))
+        .chain([Some(app_data.join("Ryujinx"))])
         .chain(linux_dirs("config", "Ryujinx", "io.github.ryubing.Ryujinx"));
     for dir in existing_dirs(ryujinx) {
         if dir.join("games").is_dir() {
@@ -436,15 +449,17 @@ pub fn collect(app_data: &Path, documents: Option<&Path>, emulators: &Map<String
 
     // PCSX2 keeps its data in Documents, or next to the program in portable mode (portable.txt can name
     // a folder there).
-    let portable = exe_dir("PS2").map(|d| match fs::read_to_string(d.join("portable.txt")) {
-        Ok(folder) => d.join(folder.trim()),
-        Err(_) => d,
+    let portable = exe_dirs(&["PS2"]).into_iter().map(|d| {
+        d.map(|d| match fs::read_to_string(d.join("portable.txt")) {
+            Ok(folder) => d.join(folder.trim()),
+            Err(_) => d,
+        })
     });
     // On Linux PCSX2, RPCS3 and RetroArch keep it all in ~/.config (or their Flatpak's)
-    for dir in existing_dirs([portable, documents.map(|d| d.join("PCSX2"))].into_iter().chain(linux_dirs("config", "PCSX2", "net.pcsx2.PCSX2"))) {
+    for dir in existing_dirs(portable.chain([documents.map(|d| d.join("PCSX2"))]).chain(linux_dirs("config", "PCSX2", "net.pcsx2.PCSX2"))) {
         sources.push((&["PS2"], read_pcsx2(&dir.join("inis").join("playtime.dat"))));
     }
-    for dir in existing_dirs([exe_dir("PS3")].into_iter().chain(linux_dirs("config", "rpcs3", "net.rpcs3.RPCS3"))) {
+    for dir in existing_dirs(exe_dirs(&["PS3"]).into_iter().chain(linux_dirs("config", "rpcs3", "net.rpcs3.RPCS3"))) {
         let mut records = read_rpcs3(&dir.join("GuiConfigs").join("persistent_settings.dat"));
         for list in [dir.join("config").join("games.yml"), dir.join("games.yml")] {
             add_rpcs3_paths(&mut records, &list);
@@ -452,7 +467,7 @@ pub fn collect(app_data: &Path, documents: Option<&Path>, emulators: &Map<String
         sources.push((&["PS3"], records));
     }
     let snap = std::env::var_os("HOME").map(|h| PathBuf::from(h).join("snap/retroarch/current/.config/retroarch")).filter(|_| cfg!(target_os = "linux"));
-    let retroarch = [exe_dir("RetroArch"), Some(app_data.join("RetroArch")), snap].into_iter().chain(linux_dirs("config", "retroarch", "org.libretro.RetroArch"));
+    let retroarch = exe_dirs(&["RetroArch"]).into_iter().chain([Some(app_data.join("RetroArch")), snap]).chain(linux_dirs("config", "retroarch", "org.libretro.RetroArch"));
     for dir in existing_dirs(retroarch) {
         sources.push((&["RetroArch"], read_retroarch(&retroarch_log_dir(&dir))));
     }

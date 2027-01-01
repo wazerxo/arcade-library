@@ -17,7 +17,7 @@ Arcade checks for a new version each time it opens and shows its patch notes, wi
 
 ## Setting up
 
-Put your games in one folder, with a subfolder for each console you use:
+Put your games in one folder, with a subfolder for each console you use. The emulators here are only examples, any other works too:
 
 | Console | Subfolder | Game files | Emulator |
 | --- | --- | --- | --- |
@@ -27,7 +27,7 @@ Put your games in one folder, with a subfolder for each console you use:
 | Wii | `wii` | `.iso`, `.wbfs`, `.rvz`, `.gcz` | Dolphin |
 | Wii U | `wiiu` | one folder per game, with its `.rpx` in `code\` | Cemu |
 | Switch | `switch` | `.xci`, `.nsp` | Eden |
-| Switch 2 | `switch 2` | `.nup` | Fritchii or Lichii (Arcade asks which) |
+| Switch 2 | `switch 2` | `.nup` | Fritchii or Lichii |
 | PS2 | `ps2` | `.iso`, `.chd`, `.cso`, `.zso`, `.cue` | PCSX2 |
 | PS3 | `ps3` | game folders, or `.iso` | RPCS3 |
 | Xbox | `xbox` | `.iso`, `.xiso` | xemu |
@@ -36,19 +36,29 @@ Put your games in one folder, with a subfolder for each console you use:
 Then, in Arcade’s **Settings**:
 
 1. Next to **ROM root folder**, press **Browse** and pick that folder.
-2. Next to each emulator you use, press **Browse** and pick its `.exe`.
+2. Under **Consoles and emulators**, press **Add a console**, choose the console (or several), then the program that runs it.
 3. Press **Scan for games**.
 
 Arcade doesn’t include any emulators or games.
 
+### Any emulator, any console
+
+- Any program can run any console. Arcade knows how to start games in Cemu, PCSX2, RPCS3, xemu, MAME and RetroArch; every other program gets the game's file, which is what most emulators expect.
+- **More options › Launch options** adds words for the program (`--fullscreen`). With `{game}` in it, it's the whole command line: `--run {game}`. `{name}` is the file's name without its extension and `{folder}` its folder.
+- A console can have several emulators: Play then asks which one.
+- For a console Arcade doesn't know, type its name, choose the folder of its games and the file types. PSP, Dreamcast, Saturn, Sega CD and a few others come with their file types filled in.
+- Pressing Play on a game with no emulator yet opens the same window for its console.
+
 ### Retro consoles through RetroArch
 
-Set **RetroArch** in Settings to `retroarch.exe`, and put each retro console's games in a subfolder named after it: `Nintendo Entertainment System` or `nes`, `Super Nintendo Entertainment System` or `snes`, `Nintendo 64` or `n64`, `Nintendo Game Boy Advance` or `gba`, `Sega Genesis` or `mega drive`, `ps1`, `Arcade`, `Neo Geo`, `Sega Naomi`, Atari, Commodore, Amstrad, WonderSwan, PC Engine and about 45 consoles in all (the full list is in `src-tauri/src/retro.rs`).
+In **Add a console**, choose `retroarch.exe` and press **Tick every console RetroArch plays**, then put each retro console's games in a subfolder named after it: `Nintendo Entertainment System` or `nes`, `Super Nintendo Entertainment System` or `snes`, `Nintendo 64` or `n64`, `Nintendo Game Boy Advance` or `gba`, `Sega Genesis` or `mega drive`, `ps1`, `Arcade`, `Neo Geo`, `Sega Naomi`, Atari, Commodore, Amstrad, WonderSwan, PC Engine and about 45 consoles in all (the full list is in `src-tauri/src/retro.rs`).
 
 - Each game starts in RetroArch with the best of that console's cores you have installed (cores come from RetroArch's **Online Updater › Core Downloader**).
 - When a game is there in several versions (USA, Europe, Japan, betas, hacks), one is kept: the released USA / World copy when there is one.
 - Arcade games (`sf2.zip`) get their full names from a `gamelist.xml` in the folder, or from RetroArch's own game databases.
 - Some consoles need BIOS files in RetroArch's `system` folder (Famicom Disk System, Intellivision, Neo Geo, Naomi, Atomiswave, PS1…).
+
+The home page offers installed Steam and Epic games that aren't in the library yet, and **Settings › Steam and Epic Games** shows what Arcade sees of each store.
 
 ### Choosing which games to add
 

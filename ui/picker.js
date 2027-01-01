@@ -107,6 +107,7 @@
       takeScan(result);
       render();
       renderSidebar?.();
+      window.renderStores?.();
       dlg.close();
       const note = document.getElementById('scan-status');
       if (note) note.textContent = `Added ${num(paths.length)} ${paths.length === 1 ? 'game' : 'games'} · ${num(games.length)} games in your library.`;

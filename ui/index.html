@@ -67,6 +67,7 @@
     </aside>
     <main>
       <div id="home-top">
+        <section id="store-offer" class="store-offer hidden" role="status"></section>
         <section class="recent-section" aria-label="Recently played">
           <div id="recent" class="stage"></div>
           <div class="stage-foot"><span id="recent-count"></span><button class="quiet" id="clear-recent">Clear history</button><button class="shelf-arrow" id="recent-prev" aria-label="Previous game"><svg class="i" aria-hidden="true"><use href="#i-left"/></svg></button><button class="shelf-arrow" id="recent-next" aria-label="Next game"><svg class="i" aria-hidden="true"><use href="#i-right"/></svg></button></div>
@@ -110,7 +111,12 @@
           <div class="igdb-keys"><label class="settings-field">Client ID<input id="igdb-client-id" autocomplete="off" spellcheck="false"></label><label class="settings-field">Client Secret<input id="igdb-client-secret" type="password" autocomplete="off" spellcheck="false"></label><label class="settings-field wide">SteamGridDB API key<input id="sgdb-key" type="password" autocomplete="off" spellcheck="false"></label></div>
           <div class="igdb-actions"><button type="button" id="igdb-save" class="bar-button">Save and test keys</button><label class="check"><input type="checkbox" id="igdb-refresh-all"> Also refetch games that already have info or had no match</label><button type="button" id="show-failed-settings" class="bar-button hidden"></button></div>
           <p id="igdb-status" class="settings-note">Keys are stored encrypted on this PC. Game info from <button type="button" class="link-button" data-external="https://www.igdb.com">IGDB.com</button>, banners from <button type="button" class="link-button" data-external="https://www.steamgriddb.com">SteamGridDB</button>.</p></div>
-        <div class="settings-card"><h2>Emulators</h2><p>Arcade launches your games with these executables.</p><div id="emulator-settings"></div><p class="settings-note">Switch 2 asks which emulator to use each time. RetroArch also needs a core DLL selected.</p><button id="save-settings" class="primary">Save settings</button></div>
+        <div class="settings-card hidden" id="stores-card"><h2>Steam and Epic Games</h2><p>Arcade finds the games you installed with them and starts them through their store.</p><div id="store-list" class="store-list"></div><p id="store-note" class="settings-note" role="status"></p></div>
+        <div class="settings-card" id="emulators-card"><div class="settings-card-head"><div><h2>Consoles and emulators</h2><p>Any program can run any console. Add a console, then choose what plays it.</p></div><button type="button" id="add-emulator" class="primary">Add a console</button></div>
+          <p id="emulator-note" class="settings-note" role="status"></p>
+          <div id="emulator-without" class="emu-without hidden"></div>
+          <div id="emulator-list" class="emu-list"></div>
+          <label class="settings-field">Recomp Launcher, for PC recomps<div class="path-picker"><input id="recomp-launcher" placeholder="Found by itself when installed"><button type="button" id="browse-recomp">Browse</button></div></label></div>
       </section>
       <section id="game-page" class="game-page hidden">
         <div class="game-hero" id="game-hero">
@@ -166,6 +172,28 @@
     <div class="dialog-top"><div><span class="eyebrow">Switch 2 game</span><h2>Choose your emulator</h2></div><button type="button" class="icon-button" id="close-switch"><svg class="i" aria-hidden="true"><use href="#i-close"/></svg></button></div>
     <p class="switch-hint">Pick which emulator to use for this launch.</p>
     <div class="emulator-options"><button data-emulator="Fritchii"><b>Fritchii</b><span>Launch with Fritchii</span></button><button data-emulator="Lichii"><b>Lichii</b><span>Launch with Lichii</span></button></div>
+  </dialog>
+  <dialog id="emulator-dialog" class="emulator-dialog" aria-labelledby="emu-title">
+    <form id="emulator-form" novalidate>
+      <div class="dialog-top"><div><span class="eyebrow" id="emu-eyebrow"></span><h2 id="emu-title"></h2></div><button type="button" class="icon-button" id="emu-close" aria-label="Close"><svg class="i" aria-hidden="true"><use href="#i-close"/></svg></button></div>
+      <div class="emu-body">
+        <h3>Console</h3>
+        <input id="emu-search" autocomplete="off" spellcheck="false" placeholder="Find a console, or type a new one" aria-label="Find a console, or type a new one">
+        <div id="emu-consoles" class="emu-consoles" role="group" aria-label="Consoles"></div>
+        <div id="emu-own"></div>
+        <h3>Program that runs it</h3>
+        <div class="path-picker"><input id="emu-exe" autocomplete="off" spellcheck="false" placeholder="Any emulator on this PC" aria-label="Program that runs it"><button type="button" id="emu-browse">Browse</button></div>
+        <button type="button" id="emu-retro" class="link-button hidden">Tick every console RetroArch plays</button>
+        <div id="emu-others" class="emu-others hidden"></div>
+        <details id="emu-advanced"><summary>More options</summary>
+          <label class="settings-field" id="emu-core-field">RetroArch core<div class="path-picker"><input id="emu-core" autocomplete="off" spellcheck="false" placeholder="Best installed one for each console"><button type="button" id="emu-core-browse">Browse</button></div></label>
+          <label class="settings-field">Launch options<input id="emu-args" autocomplete="off" spellcheck="false" placeholder="Usually not needed"></label>
+          <p class="settings-note">Extra words for the program, like --fullscreen. If it needs the game in a special place, write {game} where the file goes: --run {game} --fullscreen</p>
+        </details>
+      </div>
+      <p id="emu-error" class="emu-error" role="alert"></p>
+      <div class="dialog-actions"><button type="button" class="quiet" id="emu-remove">Remove from Arcade</button><button type="button" class="quiet" id="emu-cancel">Cancel</button><button class="primary" id="emu-save">Add</button></div>
+    </form>
   </dialog>
   <dialog id="lucky-dialog" class="lucky-dialog" aria-label="Pick for me">
     <button type="button" class="icon-button lucky-close" id="lucky-close" aria-label="Close"><svg class="i" aria-hidden="true"><use href="#i-close"/></svg></button>
